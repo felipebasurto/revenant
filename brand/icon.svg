@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#10272a"/><stop offset="1" stop-color="#061113"/></linearGradient>
+    <linearGradient id="pulse" gradientUnits="userSpaceOnUse" x1="200" y1="0" x2="824" y2="0"><stop offset="0" stop-color="#1fb6a6"/><stop offset="0.55" stop-color="#3ee89a"/><stop offset="1" stop-color="#c9ff6b"/></linearGradient>
+    <radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="512" cy="474" r="360"><stop offset="0" stop-color="#3ee89a" stop-opacity="0.28"/><stop offset="1" stop-color="#3ee89a" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#tile)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#glow)"/>
+  <rect x="197" y="252" width="630" height="444" rx="66" fill="#061113" stroke="#eafaf4" stroke-width="40"/>
+  <path d="M430 796 H594" stroke="#eafaf4" stroke-width="40" stroke-linecap="round" fill="none"/>
+  <path d="M250 488 H374 L428 392 L508 600 L584 348 L642 488 H748" fill="none" stroke="url(#pulse)" stroke-width="46" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="750" cy="488" r="34" fill="#c9ff6b"/>
+</svg>

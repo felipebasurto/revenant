@@ -1,0 +1,67 @@
+#!/bin/zsh
+# Builds Open Mac Revive (MacBook) and its receiver (old Intel Mac) into build/.
+set -euo pipefail
+cd "${0:a:h}"
+
+# Icon, shared by both apps.
+rm -rf build/AppIcon.iconset && mkdir -p build/AppIcon.iconset
+xcrun swift icon.swift build/icon.png
+for n in 16 32 128 256 512; do
+  sips -z $n $n build/icon.png --out build/AppIcon.iconset/icon_${n}x${n}.png >/dev/null
+  sips -z $((n*2)) $((n*2)) build/icon.png --out build/AppIcon.iconset/icon_${n}x${n}@2x.png >/dev/null
+done
+iconutil -c icns build/AppIcon.iconset -o build/AppIcon.icns
+
+bundle() {  # name, bundle id, executable, extra plist keys
+  local app="build/$1.app"
+  rm -rf "$app"
+  mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+  cp build/AppIcon.icns "$app/Contents/Resources/"
+  cat > "$app/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>$1</string>
+<key>CFBundleIdentifier</key><string>$2</string>
+<key>CFBundleExecutable</key><string>$3</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>CFBundleVersion</key><string>3</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
+<key>NSHighResolutionCapable</key><true/>
+$4
+</dict></plist>
+EOF
+}
+
+# The receiver is built for the old Macs only: x86_64, Catalina 10.15 or later.
+receiver="build/Open Mac Revive Receptor.app"
+bundle "Open Mac Revive Receptor" local.imacpantalla.receiver pantalla "<key>LSMinimumSystemVersion</key><string>10.15</string>"
+cp Receiver.swift build/main.swift   # top-level code must live in main.swift
+xcrun swiftc -O -swift-version 5 -target x86_64-apple-macos10.15 \
+  Link.swift Jobs.swift build/main.swift -o "$receiver/Contents/MacOS/pantalla"
+
+# The sender runs on Apple silicon and Intel alike.
+bundle "Open Mac Revive" local.imacpantalla.sender OpenMacRevive "<key>LSUIElement</key><true/>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>NSBonjourServices</key><array><string>_macrevive._tcp</string><string>_macrevive-job._tcp</string></array>
+<key>NSLocalNetworkUsageDescription</key><string>Para encontrar tu Mac antiguo y enviarle la pantalla.</string>"
+cp brand/menubar.svg "build/Open Mac Revive.app/Contents/Resources/"
+cp App.swift build/main.swift
+for arch in arm64 x86_64; do
+  xcrun swiftc -O -swift-version 5 -target $arch-apple-macos14.0 -import-objc-header VirtualDisplay.h \
+    Link.swift Sender.swift SendJobs.swift build/main.swift -o build/sender-$arch
+done
+lipo -create build/sender-arm64 build/sender-x86_64 -output "build/Open Mac Revive.app/Contents/MacOS/OpenMacRevive"
+# Kept under this name: the MacBook's AirDrop service looks for it.
+xcrun clang -O2 -arch arm64 -arch x86_64 held.c -o "build/Open Mac Revive.app/Contents/MacOS/imac-pantalla"
+rm build/main.swift build/sender-arm64 build/sender-x86_64
+
+# A stable signature keeps the permissions granted to each app across rebuilds.
+sign() {
+  local identity=$(security find-identity -v -p codesigning | grep -m1 "$1" | awk '{print $2}')
+  codesign --force --sign "${identity:--}" "$2"
+}
+sign "Developer ID Application" "$receiver"
+sign "Apple Development" "build/Open Mac Revive.app/Contents/MacOS/imac-pantalla"
+sign "Apple Development" "build/Open Mac Revive.app"

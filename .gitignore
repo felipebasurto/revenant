@@ -1,0 +1,13 @@
+build/
+.DS_Store
+# Notes and scripts about one particular machine: not part of the app.
+AUDITORIA.md
+auditar-imac.sh
+limpiar-imac.sh
+optimizar-imac.sh
+restaurar-servicios.sh
+local.imacpantalla.quiet.plist
+diskcheck.c
+layout.c
+agentes/
+*.command

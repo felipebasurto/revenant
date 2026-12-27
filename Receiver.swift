@@ -1,0 +1,379 @@
+// Open Mac Revive receiver. Runs on the old Intel Mac (macOS 10.15 or later): decodes the stream and shows it full screen.
+// Also runs at the login screen. The window only exists on screen while the MacBook is connected,
+// so the login window is never covered otherwise. Esc or Cmd-Q hands the iMac back. SIGUSR1 saves the current frame to /tmp/imac-pantalla.png.
+import AppKit
+import AVFoundation
+import CoreImage
+import IOKit.pwr_mgt
+import Network
+import VideoToolbox
+
+final class KeyWindow: NSWindow {
+    var giveBack: (() -> Void)?
+    override var canBecomeKey: Bool { true }
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 || (event.modifierFlags.contains(.command) && event.charactersIgnoringModifiers == "q") {
+            giveBack?()
+        }
+    }
+}
+
+final class Receiver: NSObject, NSApplicationDelegate {
+    private let queue = DispatchQueue(label: "receiver", qos: .userInteractive)
+    private let video = AVSampleBufferDisplayLayer()
+    // The pointer is drawn here instead of travelling inside the video, so it keeps up with the hand.
+    private let pointer = CALayer()
+    private var pointerSize = CGSize.zero
+    private var pointerHotSpot = CGPoint.zero
+    private var window: KeyWindow!
+    private var panel = CGSize.zero      // pixels
+    private var listener: NWListener?
+    private var client: NWConnection?
+    private var format: CMVideoFormatDescription?
+    private var decoder: VTDecompressionSession?
+    private var lastFrame: CVImageBuffer?
+    private var decoded = 0
+    private var failed = 0
+    private var decodeSeconds = 0.0
+    private var activity: NSObjectProtocol?
+    private var snapshotSignal: DispatchSourceSignal?
+    private var giveBackSignal: DispatchSourceSignal?
+    private var lastHeard: CFTimeInterval = 0
+    private var watchdog: DispatchSourceTimer?
+    private let jobs = JobServer()
+
+    /// Called directly: at the login screen AppKit never reports "did finish launching".
+    func start() {
+        log("start, uid \(getuid()), screens \(NSScreen.screens.count)")
+        let screen = (NSScreen.main ?? NSScreen.screens.first)!
+        let frame = screen.frame
+        panel = CGSize(width: frame.width * screen.backingScaleFactor, height: frame.height * screen.backingScaleFactor)
+        window = KeyWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.backgroundColor = .black
+        // Esc hands the iMac back: the MacBook pauses, and this app keeps listening for the next time.
+        window.giveBack = { [weak self] in
+            guard let self = self else { return }
+            self.queue.async {
+                guard let client = self.client else { return }
+                client.sendMessage(.bye, Data([0]))
+                self.queue.asyncAfter(deadline: .now() + 0.3) { self.drop(client) }
+            }
+        }
+        let view = NSView(frame: NSRect(origin: .zero, size: frame.size))
+        view.wantsLayer = true
+        video.frame = view.bounds
+        video.videoGravity = .resizeAspect
+        view.layer!.addSublayer(video)
+        pointer.anchorPoint = .zero
+        pointer.isHidden = true
+        view.layer!.addSublayer(pointer)
+        window.contentView = view
+        window.canBecomeVisibleWithoutLogin = true
+        window.level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()))
+        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
+
+        signal(SIGUSR1, SIG_IGN)
+        snapshotSignal = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: queue)
+        snapshotSignal?.setEventHandler { [weak self] in self?.saveSnapshot() }
+        snapshotSignal?.resume()
+        // SIGUSR2 does what Esc does, for checking it from the MacBook.
+        signal(SIGUSR2, SIG_IGN)
+        giveBackSignal = DispatchSource.makeSignalSource(signal: SIGUSR2, queue: .main)
+        giveBackSignal?.setEventHandler { [weak self] in self?.window.giveBack?() }
+        giveBackSignal?.resume()
+
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 1, repeating: 1)
+        timer.setEventHandler { [weak self] in
+            guard let self = self, let client = self.client,
+                  CACurrentMediaTime() - self.lastHeard > silenceLimit else { return }
+            log("client silent")
+            self.drop(client)
+        }
+        timer.resume()
+        watchdog = timer
+
+        listen()
+        // Not at the login screen, where this runs as root.
+        if getuid() != 0 { jobs.start() }
+    }
+
+    private func listen() {
+        do {
+            let listener = try NWListener(using: linkParameters(), on: linkPort)
+            listener.stateUpdateHandler = { state in
+                log("listener \(state)")
+                // Exit so launchd starts again; the port may still belong to the login-screen copy.
+                if case .failed = state { exit(1) }
+            }
+            listener.service = NWListener.Service(type: linkService)   // under the computer's own name
+            listener.newConnectionHandler = { [weak self] in self?.accept($0) }
+            listener.start(queue: queue)
+            self.listener = listener
+        } catch {
+            log("cannot listen: \(error)")
+            exit(1)
+        }
+    }
+
+    private func accept(_ connection: NWConnection) {
+        connection.stateUpdateHandler = { [weak self] state in
+            guard let self = self else { return }
+            log("client \(state)")
+            switch state {
+            case .ready:
+                // Only a peer that completed the keyed handshake replaces the current one.
+                self.client?.cancel()
+                self.client = connection
+                self.resetDecoder()
+                (self.decoded, self.failed, self.decodeSeconds) = (0, 0, 0)
+                self.lastHeard = CACurrentMediaTime()
+                self.show(connected: true)
+                var hello = Data()
+                hello.append(u16: UInt16(self.panel.width))
+                hello.append(u16: UInt16(self.panel.height))
+                connection.sendMessage(.hello, hello)
+                connection.readMessages({ [weak self] type, payload in
+                    guard let self = self else { return }
+                    if self.client === connection { self.lastHeard = CACurrentMediaTime() }
+                    switch type {
+                    case .video: self.handle(payload, from: connection)
+                    case .ping: connection.sendMessage(.ping, payload)
+                    case .bye: self.drop(connection)
+                    case .cursor: self.movePointer(payload, from: connection)
+                    case .cursorImage: self.setPointerImage(payload)
+                    default: break
+                    }
+                }, ended: { [weak self] in self?.drop(connection) })
+            case .failed, .cancelled:
+                self.drop(connection)
+            default:
+                break
+            }
+        }
+        connection.start(queue: queue)
+    }
+
+    private func drop(_ connection: NWConnection) {
+        guard client === connection else { return }
+        log("disconnected")
+        client = nil
+        connection.cancel()
+        resetDecoder()
+        show(connected: false)
+    }
+
+    private func show(connected: Bool) {
+        DispatchQueue.main.async {
+            if connected {
+                var wake = IOPMAssertionID(0)
+                IOPMAssertionDeclareUserActivity("MacBook connected" as CFString, kIOPMUserActiveLocal, &wake)
+                self.activity = ProcessInfo.processInfo.beginActivity(
+                    options: [.userInitiated, .idleDisplaySleepDisabled], reason: "showing the MacBook screen")
+                self.window.makeKeyAndOrderFront(nil)
+                NSApp.activate(ignoringOtherApps: true)
+                NSCursor.setHiddenUntilMouseMoves(true)
+                self.reportWindow(after: 2)
+            } else {
+                self.reportWindow(after: 2)
+                self.video.flushAndRemoveImage()
+                self.pointer.isHidden = true
+                self.window.orderOut(nil)
+                if let activity = self.activity { ProcessInfo.processInfo.endActivity(activity) }
+                self.activity = nil
+            }
+        }
+    }
+
+    /// Evidence for the log: is the window really what the screen shows?
+    private func reportWindow(after seconds: Double) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+            log("window visible \(self.window.isVisible) unobstructed \(self.window.occlusionState.contains(.visible))")
+        }
+    }
+
+    private func movePointer(_ payload: Data, from connection: NWConnection) {
+        let data = Data(payload)
+        guard data.count == 9, let format = format else { return }
+        let size = CMVideoFormatDescriptionGetDimensions(format)
+        let visible = data[4] == 1
+        let x = CGFloat(data.u16(at: 5)), y = CGFloat(data.u16(at: 7))
+        DispatchQueue.main.async {
+            let bounds = self.window.contentView!.bounds
+            let area = AVMakeRect(aspectRatio: CGSize(width: Int(size.width), height: Int(size.height)),
+                                  insideRect: bounds)
+            let scale = area.width / CGFloat(size.width)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            self.pointer.isHidden = !visible
+            self.pointer.frame = CGRect(x: area.minX + (x - self.pointerHotSpot.x) * scale,
+                                        y: area.maxY - (y - self.pointerHotSpot.y + self.pointerSize.height) * scale,
+                                        width: self.pointerSize.width * scale,
+                                        height: self.pointerSize.height * scale)
+            CATransaction.commit()
+            CATransaction.flush()
+            connection.sendMessage(.cursor, data.prefix(4))
+        }
+    }
+
+    private func setPointerImage(_ payload: Data) {
+        let data = Data(payload)
+        guard data.count > 8, let image = NSBitmapImageRep(data: data.subdata(in: 8..<data.count))?.cgImage else { return }
+        let size = CGSize(width: Int(data.u16(at: 0)), height: Int(data.u16(at: 2)))
+        let hotSpot = CGPoint(x: Int(data.u16(at: 4)), y: Int(data.u16(at: 6)))
+        DispatchQueue.main.async {
+            (self.pointerSize, self.pointerHotSpot) = (size, hotSpot)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            self.pointer.contents = image
+            CATransaction.commit()
+        }
+    }
+
+    private func resetDecoder() {
+        if let decoder = decoder { VTDecompressionSessionInvalidate(decoder) }
+        decoder = nil
+        format = nil
+    }
+
+    // Payload: u32 sequence, u8 keyframe, [u16 n, SPS, u16 n, PPS] on keyframes, AVCC data.
+    private func handle(_ payload: Data, from connection: NWConnection) {
+        let data = Data(payload)
+        guard data.count > 5 else { return }
+        let sequence = data.u32(at: 0)
+        var offset = 5
+        if data[4] == 1 {
+            var sets: [[UInt8]] = []
+            for _ in 0..<2 {
+                let length = Int(data.u16(at: offset))
+                offset += 2
+                sets.append([UInt8](data[offset..<offset + length]))
+                offset += length
+            }
+            updateFormat(sps: sets[0], pps: sets[1])
+        }
+        let began = CACurrentMediaTime()
+        if decode(data.dropFirst(offset)) { decoded += 1 } else { failed += 1 }
+        decodeSeconds += CACurrentMediaTime() - began
+        if decoded == 1 || (decoded + failed) % 300 == 0 {
+            log(String(format: "decoded %d failed %d, %.1f ms per frame", decoded, failed,
+                       decodeSeconds * 1000 / Double(max(1, decoded + failed))))
+        }
+
+        var ack = Data()
+        ack.append(u32: sequence)
+        connection.sendMessage(.ack, ack)
+    }
+
+    private func updateFormat(sps: [UInt8], pps: [UInt8]) {
+        var description: CMFormatDescription?
+        let status = sps.withUnsafeBufferPointer { s in
+            pps.withUnsafeBufferPointer { p in
+                CMVideoFormatDescriptionCreateFromH264ParameterSets(
+                    allocator: nil, parameterSetCount: 2,
+                    parameterSetPointers: [s.baseAddress!, p.baseAddress!],
+                    parameterSetSizes: [s.count, p.count],
+                    nalUnitHeaderLength: 4, formatDescriptionOut: &description)
+            }
+        }
+        guard status == noErr, let newFormat = description else { return log("bad parameter sets \(status)") }
+        if let format = format, CMFormatDescriptionEqual(format, otherFormatDescription: newFormat) { return }
+        resetDecoder()
+        format = newFormat
+        let attributes = [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                          kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary] as CFDictionary
+        let created = VTDecompressionSessionCreate(
+            allocator: nil, formatDescription: newFormat,
+            decoderSpecification: [kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder: true] as CFDictionary,
+            imageBufferAttributes: attributes, outputCallback: nil, decompressionSessionOut: &decoder)
+        let size = CMVideoFormatDescriptionGetDimensions(newFormat)
+        var hardware: CFBoolean?
+        if let decoder = decoder {
+            VTSessionCopyProperty(decoder, key: kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder,
+                                  allocator: nil, valueOut: &hardware)
+        }
+        log("decoder \(size.width)x\(size.height) status \(created) hardware \(hardware.map(CFBooleanGetValue) ?? false)")
+    }
+
+    private func decode(_ frame: Data) -> Bool {
+        guard let decoder = decoder, let format = format, !frame.isEmpty else { return false }
+        var block: CMBlockBuffer?
+        CMBlockBufferCreateWithMemoryBlock(
+            allocator: nil, memoryBlock: nil, blockLength: frame.count, blockAllocator: nil,
+            customBlockSource: nil, offsetToData: 0, dataLength: frame.count,
+            flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block)
+        guard let buffer = block else { return false }
+        _ = frame.withUnsafeBytes {
+            CMBlockBufferReplaceDataBytes(with: $0.baseAddress!, blockBuffer: buffer,
+                                          offsetIntoDestination: 0, dataLength: frame.count)
+        }
+        var sample: CMSampleBuffer?
+        var size = frame.count
+        CMSampleBufferCreateReady(
+            allocator: nil, dataBuffer: buffer, formatDescription: format, sampleCount: 1,
+            sampleTimingEntryCount: 0, sampleTimingArray: nil, sampleSizeEntryCount: 1,
+            sampleSizeArray: &size, sampleBufferOut: &sample)
+        guard let input = sample else { return false }
+
+        var ok = false
+        // No async flag: the handler has run by the time this returns.
+        VTDecompressionSessionDecodeFrame(decoder, sampleBuffer: input, flags: [], infoFlagsOut: nil) {
+            [weak self] status, _, image, _, _ in
+            guard status == noErr, let image = image else { return }
+            ok = true
+            self?.present(image)
+        }
+        return ok
+    }
+
+    private func present(_ image: CVImageBuffer) {
+        lastFrame = image
+        var description: CMVideoFormatDescription?
+        CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: image,
+                                                     formatDescriptionOut: &description)
+        guard let format = description else { return }
+        var timing = CMSampleTimingInfo(duration: .invalid,
+                                        presentationTimeStamp: CMClockGetTime(CMClockGetHostTimeClock()),
+                                        decodeTimeStamp: .invalid)
+        var sample: CMSampleBuffer?
+        CMSampleBufferCreateReadyWithImageBuffer(allocator: nil, imageBuffer: image, formatDescription: format,
+                                                 sampleTiming: &timing, sampleBufferOut: &sample)
+        guard let output = sample,
+              let attachments = CMSampleBufferGetSampleAttachmentsArray(output, createIfNecessary: true)
+        else { return }
+        let first = unsafeBitCast(CFArrayGetValueAtIndex(attachments, 0), to: CFMutableDictionary.self)
+        CFDictionarySetValue(first,
+                             Unmanaged.passUnretained(kCMSampleAttachmentKey_DisplayImmediately).toOpaque(),
+                             Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
+        if video.status == .failed { video.flush() }
+        video.enqueue(output)
+    }
+
+    private func saveSnapshot() {
+        DispatchQueue.main.async {
+            log("pointer hidden \(self.pointer.isHidden) frame \(self.pointer.frame) image \(self.pointer.contents != nil)")
+        }
+        guard let frame = lastFrame else { return log("no frame to save") }
+        let image = CIImage(cvImageBuffer: frame)
+        let url = URL(fileURLWithPath: "/tmp/imac-pantalla.png")
+        do {
+            try CIContext().writePNGRepresentation(of: image, to: url, format: .RGBA8,
+                                                   colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+            log("snapshot saved, decoded \(decoded) failed \(failed)")
+        } catch {
+            log("snapshot failed: \(error)")
+        }
+    }
+}
+
+let logs = NSHomeDirectory() + "/Library/Logs"
+try? FileManager.default.createDirectory(atPath: logs, withIntermediateDirectories: true)
+freopen(logs + "/imac-pantalla.log", "a", stderr)
+setvbuf(stderr, nil, _IONBF, 0)
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+let receiver = Receiver()
+app.delegate = receiver
+app.finishLaunching()
+receiver.start()
+app.run()
