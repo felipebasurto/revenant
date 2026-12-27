@@ -1,73 +1,72 @@
-<p align="center"><img src="docs/banner.png" alt="Revenant: tu Mac viejo ha vuelto" width="800"></p>
+<p align="center"><img src="docs/banner.png" alt="Revenant: your old Mac is back" width="800"></p>
 
 <p align="center">
-Convierte un Mac Intel antiguo en la segunda pantalla de tu Mac nuevo, y que además le haga trabajos de fondo.<br>
-<em>Turn an old Intel Mac into a second display and background helper for your new Mac. Free and open source.</em>
+Turn an old Intel Mac into a second display for your new Mac, and let it do background work for you.
 </p>
 
-<p align="center">Sin cuentas · sin suscripción · sin cable obligatorio · licencia MIT</p>
+<p align="center">No accounts · no subscription · no cable required · MIT license</p>
 
-## Por qué
+## Why
 
-Los iMac de hace diez años tienen una pantalla estupenda y un procesador que ya no sirve para mucho como ordenador principal. Desde los Mac con Apple Silicon, el modo de pantalla externa de Apple no funciona con ellos. Revenant los pone a trabajar otra vez, sin comprar nada.
+A ten-year-old iMac still has a great screen, and a processor that is not much use as a main computer any more. Apple's Target Display Mode does not work with Apple Silicon Macs. Revenant puts those machines back to work, without buying anything.
 
-## Qué hace
+## What it does
 
-<img src="docs/ajustes.png" align="right" width="330" alt="La ventana de Revenant">
+<img src="docs/ajustes.png" align="right" width="330" alt="The Revenant window (the interface is in Spanish for now)">
 
-**Pantalla**
-- Los dos Macs se encuentran solos en la red.
-- Pantalla extra o copia de la principal.
-- Se ajusta a la resolución del panel antiguo; en 4K y 5K, a la mitad exacta.
-- El puntero se dibuja en el Mac antiguo, así que no espera al vídeo.
-- Funciona también en su pantalla de inicio de sesión. <kbd>Esc</kbd> te lo devuelve.
+**Display**
+- The two Macs find each other on the network.
+- Extra desktop, or a mirror of the main one.
+- Matches the resolution of the old panel; on 4K and 5K panels, exactly half.
+- The pointer is drawn on the old Mac, so it does not wait for the video.
+- Works at its login screen too. <kbd>Esc</kbd> gives the old Mac back.
 
-**Mándaselo al otro Mac**
-- Arrastra un vídeo y vuelve comprimido.
-- Arrastra un audio o un vídeo y vuelve transcrito, con texto y subtítulos.
-- Trabaja a baja prioridad mientras sigue haciendo de pantalla.
+**Send it to the other Mac**
+- Drop a video and get it back compressed.
+- Drop audio or video and get it back transcribed, as text and subtitles.
+- Runs at low priority while the Mac keeps being a display.
 
-**Privacidad**
-- Todo va cifrado entre tus dos Macs, con una clave que solo tienen ellos. Nada sale a internet.
+**Privacy**
+- Everything is encrypted between your two Macs, with a key only they hold. Nothing goes to the internet.
 
 <br clear="right">
 
-## Cómo va
+## How it works
 
 ```mermaid
 flowchart LR
-    A["Mac nuevo<br/>captura y codifica H.264"] -- "Wi‑Fi o cable · TLS" --> B["Mac antiguo<br/>descodifica en su gráfica"]
-    A -- "vídeos y audios" --> C["Mac antiguo<br/>ffmpeg · whisper.cpp"]
-    C -- "resultado" --> A
+    A["New Mac<br/>captures and encodes H.264"] -- "Wi‑Fi or cable · TLS" --> B["Old Mac<br/>decodes on its GPU"]
+    A -- "video and audio files" --> C["Old Mac<br/>ffmpeg · whisper.cpp"]
+    C -- "result" --> A
 ```
 
-H.264 y no HEVC a propósito: las gráficas de aquella época lo descodifican por hardware.
+H.264 rather than HEVC on purpose: graphics cards of that era decode it in hardware.
 
-## Medido
+## Measured
 
-iMac de 27" de finales de 2013 (i5, GTX 775M, Catalina) con un MacBook Air M4, por Wi‑Fi:
+27" iMac, late 2013 (i5, GTX 775M, Catalina) with a MacBook Air M4, over Wi‑Fi:
 
 | | |
 |---|---|
-| Retraso de la imagen (captura → confirmación) | 15–24 ms |
-| Retraso del puntero | unos 5 ms |
-| Fotogramas por segundo con movimiento, a 2560 × 1440 | 54–57 |
-| Descodificar un fotograma | 2 ms |
-| Transcribir 25 s de voz sintética en español | 18 s |
-| Comprimir un vídeo de prueba de 30 s a 1080p, con envío | 25 s (75 → 20 MB) |
+| Picture delay (capture → acknowledgement) | 15–24 ms |
+| Pointer delay | about 5 ms |
+| Frames per second with motion, at 2560 × 1440 | 54–57 |
+| Decoding one frame | 2 ms |
+| Transcribing 25 s of synthetic Spanish speech | 18 s |
+| Compressing a 30 s 1080p test video, transfer included | 25 s (75 → 20 MB) |
 
-## Requisitos
+## Requirements
 
-| | Mínimo | Probado |
+| | Minimum | Tested |
 |---|---|---|
-| Mac nuevo | macOS 14, Apple Silicon o Intel, herramientas de Xcode | MacBook Air M4 |
-| Mac antiguo | Intel con macOS 10.15 | iMac 27" 2013 |
+| New Mac | macOS 14, Apple Silicon or Intel, Xcode command line tools | MacBook Air M4 |
+| Old Mac | Intel with macOS 10.15 | 27" iMac, 2013 |
 
-## Instalar
+## Install
 
-En el Mac antiguo, activa *Compartir → Sesión remota*. El resto se hace desde el nuevo.
+On the old Mac, turn on *System Preferences → Sharing → Remote Login*. Everything else is done from the new one.
 
-**1. Compila y crea la clave**
+**1. Build and create the key**
 
 ```sh
 git clone https://github.com/felipebasurto/revenant && cd revenant
@@ -75,10 +74,10 @@ git clone https://github.com/felipebasurto/revenant && cd revenant
 head -c 32 /dev/urandom > ~/.imac-pantalla-key
 ```
 
-**2. Instala el receptor en el Mac antiguo** (cambia `usuario@mac-antiguo.local`)
+**2. Install the receiver on the old Mac** (change `user@old-mac.local`)
 
 ```sh
-old=usuario@mac-antiguo.local
+old=user@old-mac.local
 tar -cf - -C build "Revenant Receptor.app" -C "$PWD" local.imacpantalla.receiver.plist -C "$HOME" .imac-pantalla-key \
   | ssh $old 'mkdir -p revenant-tmp && tar -xf - -C revenant-tmp'
 ssh -t $old 'cd revenant-tmp && sudo sh -c "
@@ -92,58 +91,58 @@ ssh -t $old 'cd revenant-tmp && sudo sh -c "
 " && cd .. && rm -rf revenant-tmp && sudo reboot'
 ```
 
-**3. Abre la app en el nuevo**
+**3. Open the app on the new Mac**
 
 ```sh
 ditto build/Revenant.app ~/Applications/Revenant.app && open ~/Applications/Revenant.app
 ```
 
-Concede los permisos de grabación de pantalla y de red local.
+Grant the screen recording and local network permissions.
 
-**4. Opcional: vídeo y transcripción**
+**4. Optional: video and transcription**
 
-Necesita `git` y `cmake`. Descarga ffmpeg y el modelo de voz (unos 600 MB) y los copia al Mac antiguo:
+Needs `git` and `cmake`. Downloads ffmpeg and the speech model (about 600 MB) and copies them to the old Mac:
 
 ```sh
-./herramientas.sh usuario@mac-antiguo.local
+./herramientas.sh user@old-mac.local
 ```
 
-**5. Opcional: menos cortes por Wi‑Fi**
+**5. Optional: fewer Wi‑Fi stalls**
 
-AirDrop hace saltar de canal a la radio. Este servicio lo apaga solo mientras estás conectado:
+AirDrop makes the radio hop between channels. This service turns it off only while you are connected:
 
 ```sh
 sudo install -o root -g wheel -m 644 local.imacpantalla.awdl.plist /Library/LaunchDaemons/
 sudo launchctl bootstrap system /Library/LaunchDaemons/local.imacpantalla.awdl.plist
 ```
 
-## Si algo falla
+## Troubleshooting
 
-| Síntoma | Mira esto |
+| Symptom | Check |
 |---|---|
-| «Buscando tu otro Mac…» sin parar | Que los dos estén en la misma red. Si tu red bloquea el descubrimiento, escribe la dirección a mano. |
-| «Falta el permiso de grabación de pantalla» | Ajustes del Sistema → Privacidad y seguridad. |
-| Los trabajos fallan | El Mac antiguo tiene que tener la sesión iniciada y las herramientas del paso 4. |
-| El receptor no arranca | `~/Library/Logs/imac-pantalla.log` en el Mac antiguo. |
+| «Buscando tu otro Mac…» (looking for your other Mac) never ends | Both Macs must be on the same network. If it blocks discovery, type the address by hand. |
+| «Falta el permiso de grabación de pantalla» (screen recording permission missing) | System Settings → Privacy & Security. |
+| Jobs fail | The old Mac must be logged in and have the tools from step 4. |
+| The receiver does not start | `~/Library/Logs/imac-pantalla.log` on the old Mac. |
 
-## Límites
+## Limitations
 
-- La pantalla extra usa una API privada de macOS (`CGVirtualDisplay`): una actualización puede romperla.
-- La interfaz está solo en español.
-- Sin probar: por cable, con un emisor Intel y en paneles 4K o 5K.
-- Los vídeos HDR pierden el HDR al comprimirlos.
+- The extra desktop uses a private macOS API (`CGVirtualDisplay`): an update can break it.
+- The app's interface is only in Spanish for now.
+- Not tested: over a cable, with an Intel sender, or on 4K and 5K panels.
+- Compressing HDR video drops the HDR.
 
-## Código
+## Code
 
-| Archivo | Qué es |
+| File | What it is |
 |---|---|
-| `Sender.swift`, `App.swift`, `SendJobs.swift` | Mac nuevo: pantalla, interfaz y cola de trabajos |
-| `Receiver.swift`, `Jobs.swift` | Mac antiguo: mostrar la imagen y hacer los trabajos |
-| `Link.swift` | Protocolo común sobre TCP con TLS |
-| `brand/`, `web/` | Icono y página de presentación |
+| `Sender.swift`, `App.swift`, `SendJobs.swift` | New Mac: display, interface and job queue |
+| `Receiver.swift`, `Jobs.swift` | Old Mac: showing the picture and running jobs |
+| `Link.swift` | The shared protocol, over TCP with TLS |
+| `brand/`, `web/` | Icon and landing page |
 
-Las aportaciones son bienvenidas, sobre todo pruebas en otros Macs antiguos.
+Contributions are welcome, especially testing on other old Macs.
 
 ---
 
-<sub>ffmpeg y whisper.cpp se descargan aparte y tienen sus propias licencias. Mac e iMac son marcas de Apple; este proyecto no tiene relación con Apple.</sub>
+<sub>ffmpeg and whisper.cpp are downloaded separately and have their own licenses. Mac and iMac are Apple trademarks; this project is not affiliated with Apple.</sub>
