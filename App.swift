@@ -214,7 +214,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .tint(Color(red: 0.09, green: 0.66, blue: 0.51))
+        .tint(Color(red: 0.48, green: 0.32, blue: 0.98))
         .frame(width: 460)
         .fixedSize()
         .onDisappear(perform: model.saveHost)

@@ -1,13 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-  <defs>
-    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#10272a"/><stop offset="1" stop-color="#061113"/></linearGradient>
-    <linearGradient id="pulse" gradientUnits="userSpaceOnUse" x1="200" y1="0" x2="824" y2="0"><stop offset="0" stop-color="#1fb6a6"/><stop offset="0.55" stop-color="#3ee89a"/><stop offset="1" stop-color="#c9ff6b"/></linearGradient>
-    <radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="512" cy="474" r="360"><stop offset="0" stop-color="#3ee89a" stop-opacity="0.28"/><stop offset="1" stop-color="#3ee89a" stop-opacity="0"/></radialGradient>
-  </defs>
-  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#tile)"/>
-  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#glow)"/>
-  <rect x="197" y="252" width="630" height="444" rx="66" fill="#061113" stroke="#eafaf4" stroke-width="40"/>
-  <path d="M430 796 H594" stroke="#eafaf4" stroke-width="40" stroke-linecap="round" fill="none"/>
-  <path d="M250 488 H374 L428 392 L508 600 L584 348 L642 488 H748" fill="none" stroke="url(#pulse)" stroke-width="46" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="750" cy="488" r="34" fill="#c9ff6b"/>
+<defs>
+<radialGradient id="bg" gradientUnits="userSpaceOnUse" cx="512" cy="460" r="620"><stop offset="0" stop-color="#1d1446"/><stop offset="0.6" stop-color="#0b0820"/><stop offset="1" stop-color="#030208"/></radialGradient>
+<radialGradient id="aura" gradientUnits="userSpaceOnUse" cx="512" cy="466" r="412"><stop offset="0" stop-color="#53ffc0" stop-opacity="0.75"/><stop offset="0.6" stop-color="#7a4dff" stop-opacity="0.45"/><stop offset="1" stop-color="#7a4dff" stop-opacity="0"/></radialGradient>
+<linearGradient id="soul" gradientUnits="userSpaceOnUse" x1="180" y1="200" x2="840" y2="720"><stop offset="0" stop-color="#d9fff0"/><stop offset="0.4" stop-color="#4dffc3"/><stop offset="1" stop-color="#8a4dff"/></linearGradient>
+<radialGradient id="screen" gradientUnits="userSpaceOnUse" cx="512" cy="470" r="380"><stop offset="0" stop-color="#0e2a2a"/><stop offset="1" stop-color="#030207"/></radialGradient>
+<radialGradient id="halo" gradientUnits="objectBoundingBox" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#6dffcb" stop-opacity="0.95"/><stop offset="0.45" stop-color="#3be8b0" stop-opacity="0.35"/><stop offset="1" stop-color="#3be8b0" stop-opacity="0"/></radialGradient>
+<linearGradient id="core" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#7dffd0"/></linearGradient>
+</defs>
+<rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/>
+<rect x="100" y="100" width="824" height="824" rx="186" fill="url(#aura)"/>
+<rect x="176" y="248" width="672" height="452" rx="72" fill="url(#screen)" stroke="url(#soul)" stroke-width="30"/>
+<path d="M466 715 L446 796 M558 715 L578 796" stroke="url(#soul)" stroke-width="26" stroke-linecap="round"/>
+<path d="M392 806 H632" stroke="url(#soul)" stroke-width="30" stroke-linecap="round"/>
+<ellipse cx="388" cy="468" rx="168" ry="118" fill="url(#halo)"/><ellipse cx="636" cy="468" rx="168" ry="118" fill="url(#halo)"/>
+<path d="M290 414 C380 404 446 436 478 498 C420 548 312 530 290 414 Z" fill="url(#core)"/>
+<path d="M734 414 C644 404 578 436 546 498 C604 548 712 530 734 414 Z" fill="url(#core)"/>
 </svg>
