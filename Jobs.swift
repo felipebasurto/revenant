@@ -37,7 +37,7 @@ final class JobServer {
 
     func start() {
         do {
-            let listener = try NWListener(using: linkParameters(), on: linkJobPort)
+            let listener = try NWListener(using: linkParameters(.background), on: linkJobPort)
             listener.service = NWListener.Service(type: linkJobService)
             listener.newConnectionHandler = { [weak self] in self?.accept($0) }
             listener.stateUpdateHandler = { log("job listener \($0)") }

@@ -8,7 +8,8 @@ import VideoToolbox
 
 let framesPerSecond: Int32 = 60
 let maxInFlight = 3          // frames sent but not yet decoded; more would only add delay
-let maxBitrate = 16_000_000   // more looks the same here and adds delay
+let wifiBitrate = 16_000_000  // more looks the same here and adds delay
+let wireBitrate = 40_000_000
 let minBitrate = 6_000_000
 // Deprecated and hidden from Swift, but still the only way to know that another app hid the cursor.
 private typealias CursorVisible = @convention(c) () -> Int32
@@ -50,6 +51,11 @@ enum Preferences {
         get { UserDefaults.standard.string(forKey: "receiver") ?? "" }
         set { UserDefaults.standard.set(newValue, forKey: "receiver") }
     }
+    /// Sound comes out of the old Mac's speakers.
+    static var sound: Bool {
+        get { UserDefaults.standard.bool(forKey: "sound") }
+        set { UserDefaults.standard.set(newValue, forKey: "sound") }
+    }
     /// Typed address, for networks where discovery does not get through; empty means discover.
     static var host: String {
         get { UserDefaults.standard.string(forKey: "address") ?? "" }
@@ -63,10 +69,21 @@ enum LinkState: Equatable {
     case problem(String)
 }
 
+/// Recent values weigh more; good enough to compare two ways of sending.
+struct Average {
+    private(set) var value = 0.0
+    private(set) var count = 0
+    mutating func add(_ sample: Double) {
+        count += 1
+        value += (sample - value) / Double(min(count, 50))
+    }
+}
+
 /// Medians over the last two seconds, in milliseconds.
 struct LinkStats {
     var picture: Double?
     var pointer: Double?
+    var sound: Double?
 }
 
 final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
@@ -76,6 +93,7 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
     var onPanel: ((CGSize) -> Void)?        // called on the main thread
 
     private let queue = DispatchQueue(label: "sender", qos: .userInteractive)
+    private let captureQueue = DispatchQueue(label: "capture", qos: .userInteractive)
     private var enabled = true
     private var connection: NWConnection?
     private var connected = false
@@ -90,6 +108,11 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
     private var panel = CGSize(width: 2560, height: 1440)   // the old Mac says its own on connecting
     private var browser: NWBrowser?
     private var found: [String: NWEndpoint] = [:]
+    private var wires: [String: NWInterface] = [:]   // old Macs that can be reached by cable
+    private var brokenWire: String?                  // that cable did not work; forgotten when the network changes
+    private var candidate: NWConnection?             // by cable, to replace the current one once it works
+    private var retryDelay = 0.1
+    private var onlineSince: CFTimeInterval = 0
     private var teardown: DispatchWorkItem?
     private var stream: SCStream?
     private var encoder: VTCompressionSession?
@@ -99,17 +122,38 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
     private var dirty = false            // `latest` has not been sent yet
     private var needsKeyframe = true
     private var sequence: UInt32 = 0
-    private var inFlight: [UInt32: CFTimeInterval] = [:]
+    private enum Kind { case video, patch, refinement }
+    /// `work` is what it cost on this side; the acknowledgement brings what it cost on the other.
+    private struct Flight { let since: CFTimeInterval; let kind: Kind; var work: Double }
+    private var inFlight: [UInt32: Flight] = [:]
+    private var encoding = 0             // frames inside the encoder
+    private let patches = PatchMaker()
+    private var patching = false         // the other Mac takes patches, and they are faster than video there
+    private var patchWork = Average(), videoWork = Average()      // both Macs, without the network
+    private var credit = 0.0             // bytes that patches may use right now
+    private var creditTime: CFTimeInterval = 0
     private var pictureArrived = false   // the iMac has decoded a frame of this connection
     private var lastCapture: CFTimeInterval = 0
+    private var dirtySince: CFTimeInterval = 0
     private var refinements = 0
+    private var lastRefine: CFTimeInterval = 0
 
-    private var bitrate = maxBitrate
+    private var wired = false
+    private var maxBitrate: Int { wired ? wireBitrate : wifiBitrate }
+    private var bitrate = wifiBitrate
+    private var recentDelays: [Double] = []
     private var statFrames = 0
+    private var statPatches = 0
     private var statBytes = 0
     private var statDelays: [Double] = []
     private var timers: [DispatchSourceTimer] = []
-    private var pointerTimer: DispatchSourceTimer?   // only while connected: 120 wake-ups a second
+    private var pointerTimer: DispatchSourceTimer?   // only while connected: 120 wake-ups a second, more while it moves
+    private var pointerMoved: CFTimeInterval = 0
+    private var pointerFast = false
+    private var quickLink: NWConnection?             // for pointer and sound, once it works
+    private let sound = SoundCapture()
+    private var playsSound = false                   // the other Mac does
+    private var soundWaiting = 0                     // packets the network has not taken yet
     private var lastHeard: CFTimeInterval = 0
 
     private var activity: NSObjectProtocol?
@@ -128,13 +172,16 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
             log("asking for screen recording permission")
             CGRequestScreenCaptureAccess()
         }
+        sound.onSound = { [weak self] payload in self?.queue.async { self?.sendSound(payload) } }
+        sound.onVolume = { [weak self] payload in self?.queue.async { self?.connection?.sendMessage(.volume, payload) } }
         queue.async {
             self.browse()
             self.connect()
         }
         timers = [every(0.25) { [weak self] in self?.refine() },
                   every(1) { [weak self] in self?.heartbeat() },
-                  every(2) { [weak self] in self?.adapt() }]
+                  every(0.5) { [weak self] in self?.adapt() },
+                  every(2) { [weak self] in self?.reportStats() }]
     }
 
     // MARK: what the user can change
@@ -170,6 +217,8 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
 
     func sideChanged() { queue.async { self.place() } }
 
+    func soundChanged() { queue.async { self.routeSound() } }
+
     func targetChanged() {
         queue.async {
             guard self.enabled else { return }
@@ -179,7 +228,10 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
 
     /// Main thread, on the way out.
     func stop() {
-        queue.sync { if connected { connection?.sendMessage(.bye, Data([0])) } }
+        queue.sync {
+            enabled = false
+            if connected { connection?.sendMessage(.bye, Data([0])) }
+        }
         Thread.sleep(forTimeInterval: 0.3)
     }
 
@@ -218,14 +270,20 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
         let browser = NWBrowser(for: .bonjour(type: linkService, domain: nil), using: .tcp)
         browser.browseResultsChangedHandler = { [weak self] results, _ in
             guard let self = self else { return }
-            self.found = [:]
+            (self.found, self.wires, self.brokenWire) = ([:], [:], nil)
             for result in results {
-                if case .service(let name, _, _, _) = result.endpoint { self.found[name] = result.endpoint }
+                guard case .service(let name, _, _, _) = result.endpoint else { continue }
+                self.found[name] = result.endpoint
+                // Ethernet, USB or a Thunderbolt cable between both Macs.
+                self.wires[name] = result.interfaces.first {
+                    $0.type != .wifi && ($0.name.hasPrefix("en") || $0.name.hasPrefix("bridge"))
+                }
             }
             let names = self.found.keys.sorted()
-            log("found \(names)")
+            log("found \(names), by cable \(self.wires.mapValues { $0.name })")
             DispatchQueue.main.async { self.onFound?(names) }
             self.connect()
+            self.moveToWire()
         }
         browser.stateUpdateHandler = { log("browser \($0)") }
         browser.start(queue: queue)
@@ -239,35 +297,107 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
         return .service(name: name, type: linkJobService, domain: "local.", interface: nil)
     }
 
+    private var targetName: String? {
+        Preferences.receiver.isEmpty ? found.keys.sorted().first : Preferences.receiver
+    }
+
     private var target: NWEndpoint? {
         if !Preferences.host.isEmpty { return .hostPort(host: NWEndpoint.Host(Preferences.host), port: linkPort) }
-        if !Preferences.receiver.isEmpty { return found[Preferences.receiver] }
-        return found.keys.sorted().first.flatMap { found[$0] }
+        return targetName.flatMap { found[$0] }
+    }
+
+    /// The cable that reaches the target, if there is one. For a typed address macOS picks the way.
+    private var wire: NWInterface? {
+        guard Preferences.host.isEmpty, let wire = targetName.flatMap({ wires[$0] }), wire.name != brokenWire else { return nil }
+        return wire
     }
 
     private func connect() {
         guard enabled, connection == nil, let endpoint = target else { return }
-        let next = NWConnection(to: endpoint, using: linkParameters())
-        connection = next
+        connection = open(endpoint, over: wire)
+    }
+
+    /// A cable was plugged in while on Wi-Fi: open the new way first and leave the old one when it works.
+    private func moveToWire() {
+        guard connected, !wired, candidate == nil, let wire = wire, let endpoint = target else { return }
+        log("trying the cable, \(wire.name)")
+        candidate = open(endpoint, over: wire)
+    }
+
+    private func open(_ endpoint: NWEndpoint, over wire: NWInterface?) -> NWConnection {
+        let parameters = linkParameters()
+        parameters.requiredInterface = wire
+        let next = NWConnection(to: endpoint, using: parameters)
         next.stateUpdateHandler = { [weak self] state in
-            guard let self = self, self.connection === next else { return }
+            guard let self = self, self.connection === next || self.candidate === next else { return }
             switch state {
             case .ready:
+                if self.candidate === next {
+                    let old = self.connection
+                    (self.connection, self.candidate) = (next, nil)     // before wentOffline, which drops any candidate
+                    self.wentOffline()
+                    old?.cancel()
+                }
                 self.wentOnline(next)
             case .waiting, .failed:
-                self.disconnected(next)
+                if let wire = wire { self.brokenWire = wire.name }
+                if self.candidate === next {
+                    self.candidate = nil
+                    next.cancel()
+                } else {
+                    self.disconnected(next)
+                }
             default:
                 break
             }
         }
+        // An unplugged cable is known at once; no need to wait for the silence.
+        next.viabilityUpdateHandler = { [weak self] viable in
+            guard let self = self, !viable, self.wired, self.connected, self.connection === next else { return }
+            log("cable unplugged")
+            self.disconnected(next)
+        }
         next.start(queue: queue)
+        return next
+    }
+
+    private func openQuickLink(beside current: NWConnection) {
+        guard case .hostPort(let host, _)? = current.currentPath?.remoteEndpoint else { return }
+        let parameters = linkParameters(.interactiveVoice)
+        let link = NWConnection(host: host, port: linkQuickPort, using: parameters)
+        link.stateUpdateHandler = { [weak self] state in
+            guard let self = self else { return }
+            switch state {
+            case .ready:
+                guard self.connection === current, self.connected else { return link.cancel() }
+                self.quickLink = link
+                link.readMessages({ [weak self] type, payload in
+                    if type == .cursor, payload.count == 4 { self?.pointerDrawn(payload.u32(at: 0)) }
+                    if type == .sound { self?.soundHeard(payload) }
+                }, ended: { [weak self] in
+                    link.cancel()
+                    // They go with the picture from here on.
+                    if self?.quickLink === link { self?.quickLink = nil }
+                })
+            case .waiting, .failed:
+                link.cancel()
+            default:
+                break
+            }
+        }
+        link.start(queue: queue)
     }
 
     private func wentOnline(_ current: NWConnection) {
         connected = true
-        lastHeard = CACurrentMediaTime()
+        (lastHeard, onlineSince) = (CACurrentMediaTime(), CACurrentMediaTime())
         needsKeyframe = true
         inFlight.removeAll()
+        patching = false        // until it says hello
+        (patchWork, videoWork) = (Average(), Average())
+        wired = !(current.currentPath?.usesInterfaceType(.wifi) ?? true)
+        log(wired ? "by cable" : "by Wi-Fi")
+        setBitrate(maxBitrate)
         pictureArrived = false
         (pointerImage, pointerState) = (Data(), Data())
         pointerSent.removeAll()
@@ -276,20 +406,33 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
             options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical], reason: "driving the iMac")
         holdAirDropOff()
         teardown?.cancel()
-        if drawsPointerRemotely { pointerTimer = every(1.0 / 120) { [weak self] in self?.sendPointer() } }
+        if drawsPointerRemotely {
+            pointerFast = false
+            pointerTimer = every(1.0 / 120) { [weak self] in self?.sendPointer() }
+        }
+        soundWaiting = 0
+        openQuickLink(beside: current)
         report(.connected)
         current.readMessages({ [weak self] type, payload in
             guard let self = self, self.connection === current else { return }
             self.lastHeard = CACurrentMediaTime()
             switch type {
-            case .hello where payload.count == 4:
+            case .hello where payload.count >= 4:
+                self.patching = payload.count > 4 && payload[payload.startIndex + 4] == 1
+                self.playsSound = payload.count > 5 && payload[payload.startIndex + 5] == 1
+                self.routeSound()
                 self.greeted(CGSize(width: Int(payload.u16(at: 0)), height: Int(payload.u16(at: 2))))
-            case .ack where payload.count == 4:
-                self.acknowledged(payload.u32(at: 0))
+            case .ack where payload.count >= 4:
+                self.acknowledged(payload.u32(at: 0), work: payload.count >= 8 ? Double(payload.u32(at: 4)) / 1_000_000 : 0)
+            case .refresh:
+                log("whole picture asked for")
+                self.needsKeyframe = true
+                self.markDirty()
+                self.pump()
             case .cursor where payload.count == 4:
-                if let sent = self.pointerSent.removeValue(forKey: payload.u32(at: 0)) {
-                    self.pointerDelays.append(CACurrentMediaTime() - sent)
-                }
+                self.pointerDrawn(payload.u32(at: 0))
+            case .sound:
+                self.soundHeard(payload)
             case .bye:
                 self.pause("Has pulsado Esc en el iMac")
             default:
@@ -303,13 +446,20 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
         let changed = size != panel
         panel = size
         DispatchQueue.main.async { self.onPanel?(size) }
-        if source == nil { startSource() } else if changed { restartSource() } else { dirty = true; pump() }
+        if source == nil { startSource() } else if changed { restartSource() } else { markDirty(); pump() }
+        moveToWire()
     }
 
     private func wentOffline() {
         connected = false
+        playsSound = false
+        routeSound()
         pointerTimer?.cancel()
         pointerTimer = nil
+        quickLink?.cancel()
+        quickLink = nil
+        candidate?.cancel()
+        candidate = nil
         if let activity = activity { ProcessInfo.processInfo.endActivity(activity) }
         activity = nil
         (airDropHold?.standardInput as? Pipe)?.fileHandleForWriting.closeFile()
@@ -319,9 +469,9 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
     /// The system service turns AirDrop off while a process called imac-pantalla exists (it causes Wi-Fi
     /// stalls). This helper exists only while connected and ends by itself if the app dies.
     private func holdAirDropOff() {
-        guard airDropHold == nil else { return }
+        guard airDropHold == nil, let tool = Bundle.main.url(forAuxiliaryExecutable: "imac-pantalla") else { return }
         let helper = Process()
-        helper.executableURL = Bundle.main.url(forAuxiliaryExecutable: "imac-pantalla")
+        helper.executableURL = tool
         helper.standardInput = Pipe()
         do { try helper.run() } catch { return log("helper: \(error)") }
         airDropHold = helper
@@ -344,7 +494,10 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
             teardown = work
             queue.asyncAfter(deadline: .now() + 15, execute: work)
         }
-        queue.asyncAfter(deadline: .now() + 2) { self.connect() }
+        // Quick at first, since most drops are short; slower while the other Mac stays away.
+        if wasConnected, CACurrentMediaTime() - onlineSince > 5 { retryDelay = 0.1 }
+        queue.asyncAfter(deadline: .now() + retryDelay) { self.connect() }
+        retryDelay = min(2, retryDelay * 2)
     }
 
     private func heartbeat() {
@@ -354,6 +507,21 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
             return disconnected(current)
         }
         current.sendMessage(.ping, Data([0]))
+    }
+
+    // MARK: sound
+
+    private func routeSound() { sound.set(connected && playsSound && Preferences.sound) }
+
+    private func sendSound(_ payload: Data) {
+        // After a third of a second without network it would be late anyway.
+        guard connected, soundWaiting < 60, let link = quickLink ?? connection else { return }
+        soundWaiting += 1
+        link.sendMessage(.sound, payload) { [weak self] _ in self?.soundWaiting -= 1 }
+    }
+
+    private func soundHeard(_ payload: Data) {
+        if payload.count == 8 { sound.heard(payload.u32(at: 0), in: payload.u32(at: 4)) }
     }
 
     // MARK: pointer
@@ -402,7 +570,20 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
         return CGFloat(source.width) / CGDisplayBounds(source.id).width
     }
 
+    private func pointerDrawn(_ number: UInt32) {
+        if let sent = pointerSent.removeValue(forKey: number) { pointerDelays.append(CACurrentMediaTime() - sent) }
+    }
+
+    /// Looks at the pointer more often while it moves.
+    private func watchPointer(fast: Bool) {
+        guard fast != pointerFast else { return }
+        pointerFast = fast
+        let interval = fast ? (wired ? 0.002 : 0.004) : 1.0 / 120
+        pointerTimer?.schedule(deadline: .now() + interval, repeating: interval, leeway: .microseconds(fast ? 200 : 1000))
+    }
+
     private func sendPointer() {
+        if pointerFast, CACurrentMediaTime() - pointerMoved > 0.3 { watchPointer(fast: false) }
         guard connected, !pointerImage.isEmpty, let source = source, let scale = scale,
               let location = CGEvent(source: nil)?.location else { return }
         let bounds = CGDisplayBounds(source.id)
@@ -414,12 +595,14 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
         }
         guard state != pointerState else { return }
         pointerState = state
+        pointerMoved = CACurrentMediaTime()
+        watchPointer(fast: true)
         pointerNumber &+= 1
         pointerSent[pointerNumber] = CACurrentMediaTime()
         var payload = Data()
         payload.append(u32: pointerNumber)
         payload.append(state)
-        connection?.sendMessage(.cursor, payload)
+        (quickLink ?? connection)?.sendMessage(.cursor, payload)
     }
 
     // MARK: virtual display and capture
@@ -468,6 +651,8 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
         encoder = nil
         latest = nil
         dirty = false
+        encoding = 0
+        patches.reset()
         inFlight.removeAll()
         if source != nil { log("source removed") }
         source = nil
@@ -504,15 +689,18 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
                 let config = SCStreamConfiguration()
                 config.width = wanted.width
                 config.height = wanted.height
-                config.minimumFrameInterval = CMTime(value: 1, timescale: framesPerSecond)
+                // Any limit makes ScreenCaptureKit hold each frame back, about 7 ms at 1/60, and lose some.
+                // Only a screen that is faster than the other Mac's needs one.
+                let refresh = CGDisplayCopyDisplayMode(wanted.id)?.refreshRate ?? 0
+                config.minimumFrameInterval = refresh > 61 ? CMTime(value: 1, timescale: framesPerSecond) : .zero
                 config.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
                 config.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2
-                config.queueDepth = 6
+                config.queueDepth = 8     // the last picture sent is kept, to compare with
                 config.showsCursor = !self.drawsPointerRemotely
                 let stream = SCStream(filter: SCContentFilter(display: target, excludingWindows: []),
                                       configuration: config, delegate: self)
                 do {
-                    try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: self.queue)
+                    try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: self.captureQueue)
                 } catch {
                     return log("stream output: \(error)")
                 }
@@ -525,12 +713,19 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard type == .screen, stream === self.stream, let image = CMSampleBufferGetImageBuffer(sample) else { return }
-        latest = image
-        dirty = true
-        lastCapture = CACurrentMediaTime()
-        refinements = 0
-        pump()
+        guard type == .screen, let image = CMSampleBufferGetImageBuffer(sample) else { return }
+        let arrived = CACurrentMediaTime()
+        // Frames arrive while the GPU is still drawing them, and locking waits for it, about 4 ms. Not on `queue`:
+        // the pointer would wait too.
+        CVPixelBufferLockBaseAddress(image, .readOnly)
+        CVPixelBufferUnlockBaseAddress(image, .readOnly)
+        queue.async {
+            guard stream === self.stream else { return }
+            self.latest = image
+            (self.dirty, self.dirtySince, self.lastCapture) = (true, arrived, arrived)
+            self.refinements = 0
+            self.pump()
+        }
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
@@ -557,9 +752,9 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
             kVTCompressionPropertyKey_AllowFrameReordering: false,
             kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality: true,
             kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_H264_High_AutoLevel,
-            kVTCompressionPropertyKey_MaxKeyFrameInterval: 3600,
+            // None on a schedule: a whole picture is a burst that delays what follows, and the receiver asks when it needs one.
+            kVTCompressionPropertyKey_MaxKeyFrameInterval: Int32.max,
             kVTCompressionPropertyKey_ExpectedFrameRate: framesPerSecond,
-            kVTCompressionPropertyKey_AverageBitRate: bitrate,
             kVTCompressionPropertyKey_ColorPrimaries: kCVImageBufferColorPrimaries_ITU_R_709_2,
             kVTCompressionPropertyKey_TransferFunction: kCVImageBufferTransferFunction_ITU_R_709_2,
             kVTCompressionPropertyKey_YCbCrMatrix: kCVImageBufferYCbCrMatrix_ITU_R_709_2,
@@ -568,15 +763,67 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
             let result = VTSessionSetProperty(encoder, key: key, value: value as CFTypeRef)
             if result != noErr { log("encoder property \(key) rejected: \(result)") }
         }
+        setBitrate(bitrate)
         needsKeyframe = true
     }
 
+    private func setBitrate(_ value: Int) {
+        bitrate = value
+        guard let encoder = encoder else { return }
+        VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_AverageBitRate, value: value as CFNumber)
+        // The average alone lets it save up while little moves, or while patches do the work, and then send
+        // double for seconds, which clogs the Wi-Fi.
+        VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_DataRateLimits, value: [value / 8 * 3 / 2, 1] as CFArray)
+    }
+
+    /// Patches may use more than video does, because they save the encoder's time, but not without end:
+    /// what is left over goes as video. The most at once is a fortieth of a second of it, 100 KB on Wi-Fi.
+    private func patchRoom() -> Double {
+        let rate = Double(bitrate) / 8 * (wired ? 4 : 2)
+        let now = CACurrentMediaTime()
+        credit = min(rate / 40, credit + rate * (now - creditTime))
+        creditTime = now
+        return credit
+    }
+
+    private func sendPatch(_ patch: Data, _ kind: Kind, since: CFTimeInterval, work: Double) {
+        sequence &+= 1
+        inFlight[sequence] = Flight(since: since, kind: kind, work: work)
+        credit -= Double(patch.count)
+        var payload = Data(capacity: patch.count + 4)
+        payload.append(u32: sequence)
+        payload.append(patch)
+        statPatches += 1
+        statBytes += payload.count
+        connection?.sendMessage(.patch, payload)
+    }
+
+    private func markDirty() { (dirty, dirtySince) = (true, CACurrentMediaTime()) }
+
     private func pump() {
         guard connected, dirty, inFlight.count < maxInFlight, let image = latest, let encoder = encoder else { return }
+        let began = CACurrentMediaTime()
+        if patching, !needsKeyframe {
+            switch patches.changes(in: image, limit: Int(max(0, patchRoom()))) {
+            case .nothing:
+                dirty = false
+                return
+            case .patch(let patch):
+                // It would overtake a frame still in the encoder, which then would paint over it. `encoded` comes back here.
+                if encoding > 0 { return }
+                dirty = false
+                patches.sentAsPatch(image)
+                return sendPatch(patch, .patch, since: dirtySince, work: CACurrentMediaTime() - began)
+            case .tooBig:
+                break
+            }
+        }
         dirty = false
+        patches.sentAsVideo(image)
+        encoding += 1
         sequence &+= 1
         let number = sequence
-        inFlight[number] = CACurrentMediaTime()
+        inFlight[number] = Flight(since: dirtySince, kind: .video, work: 0)
         let forced = needsKeyframe
         needsKeyframe = false
         let options = forced ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil
@@ -586,7 +833,14 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
             presentationTimeStamp: CMClockGetTime(CMClockGetHostTimeClock()), duration: .invalid,
             frameProperties: options, infoFlagsOut: nil
         ) { [weak self] status, _, sample in
-            self?.queue.async { self?.encoded(number, status, sample, for: target) }
+            let work = CACurrentMediaTime() - began
+            self?.queue.async {
+                guard let self = self, self.encoder === encoder else { return }
+                self.encoding -= 1
+                self.inFlight[number]?.work = work
+                self.encoded(number, status, sample, for: target)
+                self.pump()
+            }
         }
     }
 
@@ -595,6 +849,7 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
         guard status == noErr, let sample = sample, let block = CMSampleBufferGetDataBuffer(sample) else {
             inFlight[number] = nil
             needsKeyframe = true
+            markDirty()
             return log("encode dropped \(status)")
         }
         let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
@@ -634,24 +889,52 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
         target.sendMessage(.video, payload)
     }
 
-    private func acknowledged(_ number: UInt32) {
-        if let sent = inFlight.removeValue(forKey: number) { statDelays.append(CACurrentMediaTime() - sent) }
+    private func acknowledged(_ number: UInt32, work: Double) {
+        if let sent = inFlight.removeValue(forKey: number) {
+            let delay = CACurrentMediaTime() - sent.since
+            recentDelays.append(delay)
+            if sent.kind != .refinement { statDelays.append(delay) }
+            if sent.kind == .patch { patchWork.add(sent.work + work) }
+            if sent.kind == .video { videoWork.add(sent.work + work) }
+        }
         // The iMac cannot place the pointer before its first frame, so send the position again.
         if !pictureArrived { (pictureArrived, pointerState) = (true, Data()) }
         pump()
+        refine()
     }
 
-    /// A still screen produces no frames: resend it a few times so text sharpens.
+    /// A still screen produces no frames. Meanwhile replace what went as video with the exact pixels, a piece at a
+    /// time so that the next change does not wait. Without patches, resend the picture a few times: text sharpens.
     private func refine() {
-        guard connected, latest != nil, inFlight.isEmpty, refinements < 3,
-              CACurrentMediaTime() - lastCapture > 0.2 else { return }
+        guard connected, latest != nil, inFlight.isEmpty, !dirty, CACurrentMediaTime() - lastCapture > 0.2 else { return }
+        if patching {
+            let room = patchRoom()
+            guard room > 0, let patch = patches.refinement(limit: Int(room)) else { return }
+            return sendPatch(patch, .refinement, since: CACurrentMediaTime(), work: 0)
+        }
+        guard refinements < 3, CACurrentMediaTime() - lastRefine > 0.2 else { return }
         refinements += 1
-        dirty = true
+        lastRefine = CACurrentMediaTime()
+        markDirty()
         pump()
     }
 
-    /// Lower the bitrate when Wi-Fi makes frames queue up, raise it when there is room.
+    /// Lower the bitrate when the network makes frames queue up, raise it when there is room.
     private func adapt() {
+        guard connected else { return }
+        // On an old Mac that is slow at patches, video is the better way. It decides by itself.
+        if patching, patchWork.count >= 30, videoWork.count >= 30, patchWork.value > videoWork.value {
+            log(String(format: "patches %.0f ms, video %.0f ms: video only", patchWork.value * 1000, videoWork.value * 1000))
+            patching = false
+        }
+        guard !recentDelays.isEmpty else { return }
+        let median = recentDelays.sorted()[recentDelays.count / 2]
+        recentDelays.removeAll()
+        if median > 0.09 { setBitrate(max(minBitrate, bitrate * 3 / 4)) }
+        else if median < 0.045, bitrate < maxBitrate { setBitrate(min(maxBitrate, bitrate + maxBitrate / 16)) }
+    }
+
+    private func reportStats() {
         guard connected else { return }
         var stats = LinkStats()
         let delays = statDelays.sorted()
@@ -659,17 +942,10 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
             let median = delays[delays.count / 2]
             let worst = delays[delays.count * 95 / 100]
             if delays.count >= 60 { stats.picture = median * 1000 }   // only while something moves
-            log(String(format: "fps %.0f  %.1f Mbit/s  delay median %.0f ms  p95 %.0f ms  target %d",
-                       Double(statFrames) / 2, Double(statBytes) * 8 / 2_000_000,
-                       median * 1000, worst * 1000, bitrate / 1_000_000))
-            var next = bitrate
-            if median > 0.09 { next = max(minBitrate, bitrate * 3 / 4) }
-            else if median < 0.045 { next = min(maxBitrate, bitrate + 2_000_000) }
-            if next != bitrate, let encoder = encoder {
-                bitrate = next
-                VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_AverageBitRate,
-                                     value: bitrate as CFNumber)
-            }
+            log(String(format: "video %.0f/s  patches %.0f/s  %.1f Mbit/s  delay median %.1f ms  p95 %.1f ms  target %d",
+                       Double(statFrames) / 2, Double(statPatches) / 2, Double(statBytes) * 8 / 2_000_000,
+                       median * 1000, worst * 1000, bitrate / 1_000_000)
+                + String(format: "  work: patch %.1f ms, video %.1f ms", patchWork.value * 1000, videoWork.value * 1000))
         }
         if !pointerDelays.isEmpty {
             let sorted = pointerDelays.sorted()
@@ -678,9 +954,14 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
             log(String(format: "cursor %d moves  delay median %.0f ms  p95 %.0f ms", sorted.count,
                        sorted[sorted.count / 2] * 1000, sorted[sorted.count * 95 / 100] * 1000))
         }
+        if let delay = sound.takeDelay() {
+            stats.sound = delay * 1000
+            log(String(format: "sound delay %.0f ms", delay * 1000))
+        }
         pointerDelays.removeAll()
         pointerSent = pointerSent.filter { CACurrentMediaTime() - $0.value < 2 }
         statFrames = 0
+        statPatches = 0
         statBytes = 0
         statDelays.removeAll()
         DispatchQueue.main.async { self.onStats?(stats) }

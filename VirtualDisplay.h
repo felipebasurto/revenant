@@ -1,6 +1,7 @@
 // Private CoreGraphics classes. Apple does not document them; a macOS update can break them.
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
+#import "blocks.h"      // the sender has a single bridging header
 
 @interface CGVirtualDisplayMode : NSObject
 - (instancetype)initWithWidth:(NSUInteger)width height:(NSUInteger)height refreshRate:(double)refreshRate;

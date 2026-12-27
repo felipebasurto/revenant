@@ -38,24 +38,27 @@ EOF
 receiver="build/Revenant Receptor.app"
 bundle "Revenant Receptor" local.imacpantalla.receiver pantalla "<key>LSMinimumSystemVersion</key><string>10.15</string>"
 cp Receiver.swift build/main.swift   # top-level code must live in main.swift
-xcrun swiftc -O -swift-version 5 -target x86_64-apple-macos10.15 \
-  Link.swift Jobs.swift build/main.swift -o "$receiver/Contents/MacOS/pantalla"
+for part in blocks sound; do xcrun clang -O3 -c -target x86_64-apple-macos10.15 $part.c -o build/$part.o; done
+xcrun swiftc -O -swift-version 5 -target x86_64-apple-macos10.15 -import-objc-header Receiver.h \
+  Link.swift Patch.swift Jobs.swift SoundDevice.swift SoundPlayer.swift build/main.swift build/blocks.o build/sound.o -o "$receiver/Contents/MacOS/pantalla"
 
 # The sender runs on Apple silicon and Intel alike.
 bundle "Revenant" local.imacpantalla.sender Revenant "<key>LSUIElement</key><true/>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSBonjourServices</key><array><string>_revenant._tcp</string><string>_revenant-job._tcp</string></array>
-<key>NSLocalNetworkUsageDescription</key><string>Para encontrar tu Mac antiguo y enviarle la pantalla.</string>"
+<key>NSLocalNetworkUsageDescription</key><string>Para encontrar tu Mac antiguo y enviarle la pantalla.</string>
+<key>NSAudioCaptureUsageDescription</key><string>Para que el sonido salga por los altavoces de tu Mac antiguo.</string>"
 cp brand/menubar.svg "build/Revenant.app/Contents/Resources/"
 cp App.swift build/main.swift
 for arch in arm64 x86_64; do
+  xcrun clang -O3 -c -target $arch-apple-macos14.0 blocks.c -o build/blocks.o
   xcrun swiftc -O -swift-version 5 -target $arch-apple-macos14.0 -import-objc-header VirtualDisplay.h \
-    Link.swift Sender.swift SendJobs.swift build/main.swift -o build/sender-$arch
+    Link.swift Patch.swift SoundDevice.swift SoundCapture.swift Sender.swift SendJobs.swift build/main.swift build/blocks.o -o build/sender-$arch
 done
 lipo -create build/sender-arm64 build/sender-x86_64 -output "build/Revenant.app/Contents/MacOS/Revenant"
 # Kept under this name: the MacBook's AirDrop service looks for it.
 xcrun clang -O2 -arch arm64 -arch x86_64 held.c -o "build/Revenant.app/Contents/MacOS/imac-pantalla"
-rm build/main.swift build/sender-arm64 build/sender-x86_64
+rm build/main.swift build/blocks.o build/sound.o build/sender-arm64 build/sender-x86_64
 
 # A stable signature keeps the permissions granted to each app across rebuilds.
 sign() {

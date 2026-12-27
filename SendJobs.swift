@@ -1,6 +1,7 @@
 // The new Mac's side of the jobs: a queue that sends each file to the old Mac and saves what comes back
 // next to the original.
 import AppKit
+import AVFoundation
 import Network
 
 enum JobKind: String {
@@ -77,15 +78,15 @@ private final class JobRun {
     private var activity: NSObjectProtocol?
     private var incoming: (file: URL, writer: FileHandle, suffix: String)?
     private var outputs: [URL] = []
+    private var audio: URL?            // the sound of a video, taken out here to send only that
     private var kept = true             // false: the "compressed" video came out bigger
 
     init(item: JobItem) { self.item = item }
 
     func start(_ endpoint: NWEndpoint) {
         activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated], reason: "a job on the old Mac")
-        let parameters = linkParameters()
-        parameters.serviceClass = .background      // the screen's frames go first on the Wi-Fi
-        let connection = NWConnection(to: endpoint, using: parameters)
+        // Background: the screen's frames go first on the Wi-Fi.
+        let connection = NWConnection(to: endpoint, using: linkParameters(.background))
         self.connection = connection
         connection.stateUpdateHandler = { [weak self] state in
             guard let self = self else { return }
@@ -115,11 +116,47 @@ private final class JobRun {
         lastHeard = Date()
         connection.readMessages({ [weak self] type, payload in self?.handle(type, payload) },
                                 ended: { [weak self] in self?.finish("Se ha cortado la conexión") })
-        let request = ["kind": item.kind.rawValue, "extension": item.url.pathExtension]
+        guard item.kind == .transcribe else { return upload(item.url) }
+        show("Sacando el audio", nil)
+        lastHeard = .distantFuture      // the other Mac has nothing to say meanwhile, and a slow disk may take minutes
+        Task { ready(toSend: await soundOnly(of: item.url)) }
+    }
+
+    private func ready(toSend sound: URL?) {
+        queue.async {
+            self.audio = sound
+            if self.over { return self.removeAudio() }
+            self.lastHeard = Date()
+            self.upload(sound ?? self.item.url)
+        }
+    }
+
+    /// Transcribing needs no picture, and the sound of a video is a small part of it. Nil when there is no video in the
+    /// file, or macOS cannot read it: then the whole file goes and ffmpeg takes care of it.
+    private func soundOnly(of file: URL) async -> URL? {
+        let asset = AVURLAsset(url: file)
+        guard let pictures = try? await asset.loadTracks(withMediaType: .video), !pictures.isEmpty,
+              let export = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else { return nil }
+        let target = FileManager.default.temporaryDirectory.appendingPathComponent("revenant-\(UUID().uuidString).m4a")
+        (export.outputURL, export.outputFileType) = (target, .m4a)
+        await export.export()
+        if export.status == .completed { return target }
+        try? FileManager.default.removeItem(at: target)
+        return nil
+    }
+
+    private func removeAudio() {
+        if let audio = audio { try? FileManager.default.removeItem(at: audio) }
+        audio = nil
+    }
+
+    private func upload(_ file: URL) {
+        guard let connection = connection else { return }
+        let request = ["kind": item.kind.rawValue, "extension": file.pathExtension]
         connection.sendMessage(.job, (try? JSONSerialization.data(withJSONObject: request)) ?? Data())
-        let size = max(1, (try? item.url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 1)
+        let size = max(1, (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 1)
         var shown = -1
-        connection.sendFile(item.url, progress: { [weak self] sent in
+        connection.sendFile(file, progress: { [weak self] sent in
             self?.lastHeard = Date()
             let percent = sent * 100 / size
             guard percent != shown else { return }
@@ -202,6 +239,7 @@ private final class JobRun {
         watchdog?.cancel()
         connection?.cancel()
         if let received = incoming { try? FileManager.default.removeItem(at: received.file) }
+        removeAudio()
         if let activity = activity { ProcessInfo.processInfo.endActivity(activity) }
         let outputs = self.outputs, kept = self.kept
         log("job \(item.kind.rawValue): \(problem ?? (succeeded ? "done" : "cancelled"))")

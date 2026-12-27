@@ -5,21 +5,24 @@ import Network
 import QuartzCore
 import Security
 
-let linkPort: NWEndpoint.Port = 47800
+/// For prueba.sh: other ports, so that it can run next to the installed app, and no window, announcement or jobs.
+let testing = CommandLine.arguments.contains("--prueba")
+let linkPort: NWEndpoint.Port = testing ? 47810 : 47800
 let linkService = "_revenant._tcp"   // how the MacBook finds old Macs on the network
 // A killed or sleeping peer does not always close the connection, and TCP keepalive did not catch it.
 let linkJobPort: NWEndpoint.Port = 47801     // files to process, apart from the screen
+let linkQuickPort: NWEndpoint.Port = testing ? 47812 : 47802   // pointer and sound, so that they never queue behind a picture
 let linkJobService = "_revenant-job._tcp"
 let silenceLimit: CFTimeInterval = 5
 
 enum MessageType: UInt8 {
     case video = 1  // sender -> receiver
-    case ack = 2    // receiver -> sender: u32 sequence of a decoded frame
+    case ack = 2    // receiver -> sender: u32 sequence of a picture on its way to the screen, u32 microseconds of work it took
     case ping = 3   // sender -> receiver every second, echoed back; silence means the other Mac is gone
     case bye = 4    // sender -> receiver: quitting, take the window down now
     case cursor = 5 // sender -> receiver: u32 sequence, u8 visible, u16 x, u16 y; echoed back once drawn
     case cursorImage = 6  // sender -> receiver: u16 width, u16 height, u16 hotX, u16 hotY, PNG
-    case hello = 7  // receiver -> sender on connect: u16 width, u16 height of its panel in pixels
+    case hello = 7  // receiver -> sender on connect: u16 width, u16 height of its panel in pixels, u8 1 = takes patches, u8 1 = plays sound
     // Jobs, on their own connection:
     case job = 8        // sender -> receiver: JSON {kind, extension}; the file follows
     case chunk = 9      // a piece of a file, either direction
@@ -28,6 +31,12 @@ enum MessageType: UInt8 {
     case result = 12    // receiver -> sender: JSON {suffix, size}; the file follows
     case failed = 13    // receiver -> sender: why, as text
     case done = 14      // receiver -> sender: every result has been sent
+    // The screen again:
+    case patch = 15     // sender -> receiver: only the blocks that changed, see Patch.swift; acknowledged like video
+    case refresh = 16   // receiver -> sender: a picture could not be used, send a whole one
+    // Sound, along with the pointer:
+    case sound = 17     // sender -> receiver: see SoundPlayer.swift; now and then echoed back, u32 number, u32 microseconds until it is heard
+    case volume = 18    // sender -> receiver: u16 volume, u8 muted; anything shorter gives the old Mac its own back
 }
 
 func log(_ text: String) {
@@ -37,7 +46,8 @@ func log(_ text: String) {
 }
 
 /// Both Macs hold the same random key; nobody else on the network can connect or read the screen.
-func linkParameters() -> NWParameters {
+/// `service` tells Wi-Fi which packets go first.
+func linkParameters(_ service: NWParameters.ServiceClass = .interactiveVideo) -> NWParameters {
     // The iMac keeps it system-wide because the receiver also runs at the login screen.
     let paths = ["/Library/Application Support/imac-pantalla/key", NSHomeDirectory() + "/.imac-pantalla-key"]
     guard let key = paths.lazy.compactMap({ FileManager.default.contents(atPath: $0) }).first, key.count >= 32 else {
@@ -59,7 +69,10 @@ func linkParameters() -> NWParameters {
     tcp.keepaliveInterval = 2
     tcp.keepaliveCount = 3
     tcp.connectionTimeout = 5
-    return NWParameters(tls: tls, tcp: tcp)
+    tcp.disableAckStretching = true     // the sender speeds up sooner after a pause
+    let parameters = NWParameters(tls: tls, tcp: tcp)
+    parameters.serviceClass = service
+    return parameters
 }
 
 extension Data {
@@ -109,11 +122,11 @@ extension NWConnection {
         receive(minimumIncompleteLength: 5, maximumLength: 5) { header, _, _, error in
             guard let header = header, header.count == 5, error == nil else { return ended() }
             let length = Int(header.u32(at: 0)) - 1
-            guard length > 0, length < 16_000_000, let type = MessageType(rawValue: header[header.startIndex + 4])
-            else { return ended() }
+            guard length > 0, length < 16_000_000 else { return ended() }
+            let type = MessageType(rawValue: header[header.startIndex + 4])
             self.receive(minimumIncompleteLength: length, maximumLength: length) { body, _, _, error in
                 guard let body = body, body.count == length, error == nil else { return ended() }
-                handler(type, body)
+                if let type = type { handler(type, body) }      // a newer app may say things this one does not know
                 self.readMessages(handler, ended: ended)
             }
         }

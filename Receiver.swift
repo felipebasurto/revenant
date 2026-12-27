@@ -25,13 +25,23 @@ final class Receiver: NSObject, NSApplicationDelegate {
     private let pointer = CALayer()
     private var pointerSize = CGSize.zero
     private var pointerHotSpot = CGPoint.zero
+    private struct PointerNews { let state: Data; let video: CMVideoDimensions; let from: NWConnection }
+    private var pointerShown: PointerNews?      // main thread
+    private var pointerNews: PointerNews?       // the newest one not drawn yet, guarded by the lock
+    private let pointerLock = NSLock()
     private var window: KeyWindow!
     private var panel = CGSize.zero      // pixels
     private var listener: NWListener?
     private var client: NWConnection?
+    private var quickListener: NWListener?
+    private var quickLink: NWConnection?
     private var format: CMVideoFormatDescription?
     private var decoder: VTDecompressionSession?
     private var lastFrame: CVImageBuffer?
+    private let painter = PatchPainter()
+    private var patched = 0
+    private var patchSeconds = 0.0
+    private var refreshAsked: CFTimeInterval = 0
     private var decoded = 0
     private var failed = 0
     private var decodeSeconds = 0.0
@@ -41,13 +51,15 @@ final class Receiver: NSObject, NSApplicationDelegate {
     private var lastHeard: CFTimeInterval = 0
     private var watchdog: DispatchSourceTimer?
     private let jobs = JobServer()
+    private let sound = SoundPlayer()
 
     /// Called directly: at the login screen AppKit never reports "did finish launching".
     func start() {
         log("start, uid \(getuid()), screens \(NSScreen.screens.count)")
         let screen = (NSScreen.main ?? NSScreen.screens.first)!
         let frame = screen.frame
-        panel = CGSize(width: frame.width * screen.backingScaleFactor, height: frame.height * screen.backingScaleFactor)
+        panel = testing ? CGSize(width: 2560, height: 1440)
+            : CGSize(width: frame.width * screen.backingScaleFactor, height: frame.height * screen.backingScaleFactor)
         window = KeyWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.backgroundColor = .black
         // Esc hands the iMac back: the MacBook pauses, and this app keeps listening for the next time.
@@ -94,8 +106,9 @@ final class Receiver: NSObject, NSApplicationDelegate {
         watchdog = timer
 
         listen()
+        listenForQuick()
         // Not at the login screen, where this runs as root.
-        if getuid() != 0 { jobs.start() }
+        if getuid() != 0, !testing { jobs.start() }
     }
 
     private func listen() {
@@ -106,7 +119,7 @@ final class Receiver: NSObject, NSApplicationDelegate {
                 // Exit so launchd starts again; the port may still belong to the login-screen copy.
                 if case .failed = state { exit(1) }
             }
-            listener.service = NWListener.Service(type: linkService)   // under the computer's own name
+            if !testing { listener.service = NWListener.Service(type: linkService) }   // under the computer's own name
             listener.newConnectionHandler = { [weak self] in self?.accept($0) }
             listener.start(queue: queue)
             self.listener = listener
@@ -114,6 +127,43 @@ final class Receiver: NSObject, NSApplicationDelegate {
             log("cannot listen: \(error)")
             exit(1)
         }
+    }
+
+    /// Pointer and sound have their own connection. Without it they still arrive, along with the picture.
+    private func listenForQuick() {
+        guard let listener = try? NWListener(using: linkParameters(.interactiveVoice), on: linkQuickPort) else {
+            return log("no quick port")
+        }
+        listener.stateUpdateHandler = { log("quick listener \($0)") }
+        listener.newConnectionHandler = { [weak self] connection in
+            guard let self = self else { return }
+            connection.stateUpdateHandler = { [weak self] state in
+                guard let self = self else { return }
+                switch state {
+                case .ready:
+                    guard self.client != nil else { return connection.cancel() }
+                    self.quickLink?.cancel()
+                    self.quickLink = connection
+                    connection.readMessages({ [weak self] type, payload in
+                        if type == .cursor { self?.movePointer(payload, from: connection) }
+                        if type == .sound { self?.play(payload, from: connection) }
+                    }, ended: { connection.cancel() })
+                case .failed:
+                    connection.cancel()
+                default:
+                    break
+                }
+            }
+            connection.start(queue: self.queue)
+        }
+        listener.start(queue: queue)
+        quickListener = listener
+    }
+
+    private func play(_ payload: Data, from connection: NWConnection) {
+        guard client != nil else { return }     // the last packets of one that has left
+        let wifi = connection.currentPath?.usesInterfaceType(.wifi) ?? true
+        sound.play(payload, wifi: wifi) { connection.sendMessage(.sound, $0) }
     }
 
     private func accept(_ connection: NWConnection) {
@@ -127,21 +177,27 @@ final class Receiver: NSObject, NSApplicationDelegate {
                 self.client = connection
                 self.resetDecoder()
                 (self.decoded, self.failed, self.decodeSeconds) = (0, 0, 0)
+                (self.patched, self.patchSeconds) = (0, 0)
                 self.lastHeard = CACurrentMediaTime()
                 self.show(connected: true)
                 var hello = Data()
                 hello.append(u16: UInt16(self.panel.width))
                 hello.append(u16: UInt16(self.panel.height))
+                hello.append(1)
+                hello.append(getuid() != 0 || testing ? 1 : 0)      // no sound at the login screen
                 connection.sendMessage(.hello, hello)
                 connection.readMessages({ [weak self] type, payload in
                     guard let self = self else { return }
                     if self.client === connection { self.lastHeard = CACurrentMediaTime() }
                     switch type {
                     case .video: self.handle(payload, from: connection)
+                    case .patch: self.handlePatch(payload, from: connection)
                     case .ping: connection.sendMessage(.ping, payload)
                     case .bye: self.drop(connection)
                     case .cursor: self.movePointer(payload, from: connection)
                     case .cursorImage: self.setPointerImage(payload)
+                    case .sound: self.play(payload, from: connection)
+                    case .volume: self.sound.setVolume(payload)
                     default: break
                     }
                 }, ended: { [weak self] in self?.drop(connection) })
@@ -159,11 +215,15 @@ final class Receiver: NSObject, NSApplicationDelegate {
         log("disconnected")
         client = nil
         connection.cancel()
+        quickLink?.cancel()
+        quickLink = nil
+        sound.stop()
         resetDecoder()
         show(connected: false)
     }
 
     private func show(connected: Bool) {
+        guard !testing else { return }
         DispatchQueue.main.async {
             if connected {
                 var wake = IOPMAssertionID(0)
@@ -195,25 +255,39 @@ final class Receiver: NSObject, NSApplicationDelegate {
     private func movePointer(_ payload: Data, from connection: NWConnection) {
         let data = Data(payload)
         guard data.count == 9, let format = format else { return }
-        let size = CMVideoFormatDescriptionGetDimensions(format)
-        let visible = data[4] == 1
-        let x = CGFloat(data.u16(at: 5)), y = CGFloat(data.u16(at: 7))
+        pointerLock.lock()
+        let waiting = pointerNews != nil
+        pointerNews = PointerNews(state: data, video: CMVideoFormatDescriptionGetDimensions(format), from: connection)
+        pointerLock.unlock()
+        // Drawing falls behind when moves arrive faster than it draws: only the newest one matters.
+        if waiting { return }
         DispatchQueue.main.async {
-            let bounds = self.window.contentView!.bounds
-            let area = AVMakeRect(aspectRatio: CGSize(width: Int(size.width), height: Int(size.height)),
-                                  insideRect: bounds)
-            let scale = area.width / CGFloat(size.width)
+            self.pointerLock.lock()
+            let news = self.pointerNews
+            self.pointerNews = nil
+            self.pointerLock.unlock()
+            guard let newest = news else { return }
+            self.pointerShown = newest
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            self.pointer.isHidden = !visible
-            self.pointer.frame = CGRect(x: area.minX + (x - self.pointerHotSpot.x) * scale,
-                                        y: area.maxY - (y - self.pointerHotSpot.y + self.pointerSize.height) * scale,
-                                        width: self.pointerSize.width * scale,
-                                        height: self.pointerSize.height * scale)
+            self.placePointer()
             CATransaction.commit()
             CATransaction.flush()
-            connection.sendMessage(.cursor, data.prefix(4))
+            newest.from.sendMessage(.cursor, newest.state.prefix(4))
         }
+    }
+
+    /// Main thread, inside a transaction. Also after a new shape: it may arrive later than its first position.
+    private func placePointer() {
+        guard let shown = pointerShown else { return }
+        let x = CGFloat(shown.state.u16(at: 5)), y = CGFloat(shown.state.u16(at: 7))
+        let area = AVMakeRect(aspectRatio: CGSize(width: Int(shown.video.width), height: Int(shown.video.height)),
+                              insideRect: window.contentView!.bounds)
+        let scale = area.width / CGFloat(shown.video.width)
+        pointer.isHidden = shown.state[4] != 1
+        pointer.frame = CGRect(x: area.minX + (x - pointerHotSpot.x) * scale,
+                               y: area.maxY - (y - pointerHotSpot.y + pointerSize.height) * scale,
+                               width: pointerSize.width * scale, height: pointerSize.height * scale)
     }
 
     private func setPointerImage(_ payload: Data) {
@@ -226,6 +300,7 @@ final class Receiver: NSObject, NSApplicationDelegate {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             self.pointer.contents = image
+            self.placePointer()
             CATransaction.commit()
         }
     }
@@ -234,6 +309,40 @@ final class Receiver: NSObject, NSApplicationDelegate {
         if let decoder = decoder { VTDecompressionSessionInvalidate(decoder) }
         decoder = nil
         format = nil
+        lastFrame = nil
+    }
+
+    /// The next frames build on the one that failed, so nothing is right again until a whole picture arrives.
+    private func askForRefresh(_ connection: NWConnection) {
+        guard CACurrentMediaTime() - refreshAsked > 0.25 else { return }
+        refreshAsked = CACurrentMediaTime()
+        connection.sendMessage(.refresh, Data([0]))
+    }
+
+    // Payload: u32 sequence, then what Patch.swift describes.
+    private func handlePatch(_ payload: Data, from connection: NWConnection) {
+        let data = Data(payload)
+        guard data.count > 4 else { return }
+        let began = CACurrentMediaTime()
+        if let frame = lastFrame, let picture = painter.paint(data.dropFirst(4), over: frame) {
+            present(picture)
+            patched += 1
+            patchSeconds += CACurrentMediaTime() - began
+            if patched == 1 || patched % 300 == 0 {
+                log(String(format: "patched %d, %.1f ms per patch", patched, patchSeconds * 1000 / Double(patched)))
+            }
+        } else {
+            log("bad patch")
+            askForRefresh(connection)
+        }
+        acknowledge(data.u32(at: 0), since: began, to: connection)
+    }
+
+    private func acknowledge(_ sequence: UInt32, since began: CFTimeInterval, to connection: NWConnection) {
+        var ack = Data()
+        ack.append(u32: sequence)
+        ack.append(u32: UInt32((CACurrentMediaTime() - began) * 1_000_000))
+        connection.sendMessage(.ack, ack)
     }
 
     // Payload: u32 sequence, u8 keyframe, [u16 n, SPS, u16 n, PPS] on keyframes, AVCC data.
@@ -253,16 +362,13 @@ final class Receiver: NSObject, NSApplicationDelegate {
             updateFormat(sps: sets[0], pps: sets[1])
         }
         let began = CACurrentMediaTime()
-        if decode(data.dropFirst(offset)) { decoded += 1 } else { failed += 1 }
+        if decode(data.dropFirst(offset)) { decoded += 1 } else { failed += 1; askForRefresh(connection) }
         decodeSeconds += CACurrentMediaTime() - began
         if decoded == 1 || (decoded + failed) % 300 == 0 {
             log(String(format: "decoded %d failed %d, %.1f ms per frame", decoded, failed,
                        decodeSeconds * 1000 / Double(max(1, decoded + failed))))
         }
-
-        var ack = Data()
-        ack.append(u32: sequence)
-        connection.sendMessage(.ack, ack)
+        acknowledge(sequence, since: began, to: connection)
     }
 
     private func updateFormat(sps: [UInt8], pps: [UInt8]) {
@@ -367,8 +473,10 @@ final class Receiver: NSObject, NSApplicationDelegate {
 }
 
 let logs = NSHomeDirectory() + "/Library/Logs"
-try? FileManager.default.createDirectory(atPath: logs, withIntermediateDirectories: true)
-freopen(logs + "/imac-pantalla.log", "a", stderr)
+if !testing {
+    try? FileManager.default.createDirectory(atPath: logs, withIntermediateDirectories: true)
+    freopen(logs + "/imac-pantalla.log", "a", stderr)
+}
 setvbuf(stderr, nil, _IONBF, 0)
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)

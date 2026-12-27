@@ -15,6 +15,7 @@ final class Model: ObservableObject {
     @Published var mirror = Preferences.mirror {
         didSet { Preferences.mirror = mirror; engine.pictureChanged(); changed?() }
     }
+    @Published var sound = Preferences.sound { didSet { Preferences.sound = sound; engine.soundChanged(); changed?() } }
     @Published var receiver = Preferences.receiver {
         didSet { Preferences.receiver = receiver; engine.targetChanged() }
     }
@@ -22,6 +23,7 @@ final class Model: ObservableObject {
     @Published var panel = CGSize(width: 2560, height: 1440)
     @Published var side = Preferences.side { didSet { Preferences.side = side; engine.sideChanged(); changed?() } }
     @Published var host = Preferences.host
+    @Published var typingHost = false
     @Published var atLogin = SMAppService.mainApp.status == .enabled
     @Published var loginError: String?
 
@@ -40,6 +42,7 @@ final class Model: ObservableObject {
             guard let self = self else { return }
             if stats.picture != nil { self.stats.picture = stats.picture }
             if stats.pointer != nil { self.stats.pointer = stats.pointer }
+            self.stats.sound = stats.sound      // only while it plays
         }
     }
 
@@ -56,10 +59,12 @@ final class Model: ObservableObject {
         var parts: [String] = []
         if let value = stats.pointer { parts.append(String(format: "ratón %.0f ms", value)) }
         if let value = stats.picture { parts.append(String(format: "imagen %.0f ms", value)) }
+        if let value = stats.sound { parts.append(String(format: "sonido %.0f ms", value)) }
         return state == .connected && !parts.isEmpty ? "Retraso: " + parts.joined(separator: " · ") : nil
     }
 
     func saveHost() {
+        typingHost = false
         let name = host.trimmingCharacters(in: .whitespaces)
         guard name != Preferences.host else { return }
         Preferences.host = name
@@ -148,6 +153,7 @@ private struct JobsSection: View {
 
 struct SettingsView: View {
     @ObservedObject var model: Model
+    @FocusState private var hostFocused: Bool
 
     private var dot: Color {
         switch model.state {
@@ -193,6 +199,11 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.segmented)
                 .disabled(model.mirror)
+                Toggle(isOn: $model.sound) {
+                    Text("Sonido por el otro Mac")
+                    Text(SoundCapture.supported ? "Con auriculares o en una llamada, se queda en este." : "Necesita macOS 14.2.")
+                }
+                .disabled(!SoundCapture.supported)
                 Toggle("Abrir al encender el Mac", isOn: Binding(get: { model.atLogin }, set: model.setAtLogin))
                 if let error = model.loginError {
                     Text(error).font(.callout).foregroundStyle(.red)
@@ -207,8 +218,18 @@ struct SettingsView: View {
                         Text("\(model.receiver) (apagado)").tag(model.receiver)
                     }
                 }
-                TextField("Dirección", text: $model.host, prompt: Text("solo si no aparece solo"))
-                    .onSubmit(model.saveHost)
+                // A field that is always there gets the cursor when the window opens, along with whatever the user
+                // was typing somewhere else.
+                if model.typingHost {
+                    TextField("Dirección", text: $model.host, prompt: Text("solo si no aparece solo"))
+                        .focused($hostFocused)
+                        .onAppear { hostFocused = true }
+                        .onSubmit(model.saveHost)
+                } else {
+                    LabeledContent("Dirección") {
+                        Button(model.host.isEmpty ? "Automática" : model.host) { model.typingHost = true }
+                    }
+                }
             } footer: {
                 Text("Pulsa Esc en el otro Mac para recuperarlo.").font(.callout).foregroundStyle(.secondary)
             }
@@ -296,6 +317,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let copy = item("Copiar este Mac en vez de ampliar", #selector(toggleMirror))
         copy.state = model.mirror ? .on : .off
         menu.addItem(copy)
+        if SoundCapture.supported {
+            let sound = item("Sonido por el otro Mac", #selector(toggleSound))
+            sound.state = model.sound ? .on : .off
+            menu.addItem(sound)
+        }
         menu.addItem(.separator())
         menu.addItem(item("Comprimir un vídeo en el otro Mac…", #selector(compressVideo)))
         menu.addItem(item("Transcribir en el otro Mac…", #selector(transcribe)))
@@ -314,6 +340,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc private func toggle() { model.enabled.toggle() }
 
     @objc private func toggleMirror() { model.mirror.toggle() }
+    @objc private func toggleSound() { model.sound.toggle() }
 
     @objc private func compressVideo() { send(.video) }
     @objc private func transcribe() { send(.transcribe) }
@@ -341,7 +368,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         model.atLogin = SMAppService.mainApp.status == .enabled
         window?.makeKeyAndOrderFront(nil)
-        DispatchQueue.main.async { self.window?.makeFirstResponder(nil) }   // no field selected on opening
         NSApp.activate(ignoringOtherApps: true)
     }
 
