@@ -22,7 +22,7 @@ final class JobServer {
         init(connection: NWConnection, kind: String, fileExtension: String) throws {
             self.connection = connection
             self.kind = kind
-            folder = FileManager.default.temporaryDirectory.appendingPathComponent("macrevive-" + UUID().uuidString)
+            folder = FileManager.default.temporaryDirectory.appendingPathComponent("revenant-" + UUID().uuidString)
             input = folder.appendingPathComponent("input." + fileExtension)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             FileManager.default.createFile(atPath: input.path, contents: nil)

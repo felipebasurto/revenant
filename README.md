@@ -1,6 +1,8 @@
-<img src="brand/icon.svg" width="120" alt="Open Mac Revive">
+<img src="brand/icon.svg" width="120" alt="Revenant">
 
-# Open Mac Revive
+# Revenant
+
+**Tu Mac viejo ha vuelto.**
 
 Tu Mac Intel antiguo tiene una pantalla estupenda. Esta app la convierte en la segunda pantalla de tu Mac nuevo, por Wi‑Fi o cable. Gratis, sin cuentas y de código abierto (MIT).
 
@@ -34,8 +36,8 @@ La interfaz está en español. Los vídeos HDR pierden el HDR al comprimirlos. N
        head -c 32 /dev/urandom > ~/.imac-pantalla-key
 
    En el antiguo va en `/Library/Application Support/imac-pantalla/key`.
-3. Copia `build/Open Mac Revive Receptor.app` a `/Applications` del Mac antiguo y `local.imacpantalla.receiver.plist` a `/Library/LaunchAgents`, y reinícialo.
-4. Copia `build/Open Mac Revive.app` al Mac nuevo, ábrela y concede los permisos de grabación de pantalla y red local.
+3. Copia `build/Revenant Receptor.app` a `/Applications` del Mac antiguo y `local.imacpantalla.receiver.plist` a `/Library/LaunchAgents`, y reinícialo.
+4. Copia `build/Revenant.app` al Mac nuevo, ábrela y concede los permisos de grabación de pantalla y red local.
 
 5. Para los trabajos (vídeo y transcripción): `./herramientas.sh usuario@mac-antiguo.local`
 

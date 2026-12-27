@@ -3,7 +3,7 @@
 <!-- iMac, /Library/LaunchAgents: the receiver runs both at the login screen and after logging in. -->
 <plist version="1.0"><dict>
 <key>Label</key><string>local.imacpantalla.receiver</string>
-<key>ProgramArguments</key><array><string>/Applications/Open Mac Revive Receptor.app/Contents/MacOS/pantalla</string></array>
+<key>ProgramArguments</key><array><string>/Applications/Revenant Receptor.app/Contents/MacOS/pantalla</string></array>
 <key>LimitLoadToSessionType</key><array><string>LoginWindow</string><string>Aqua</string></array>
 <key>RunAtLoad</key><true/>
 <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>

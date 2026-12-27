@@ -1,4 +1,4 @@
-// Open Mac Revive sender. Runs on the MacBook: finds the old Mac, adds a virtual display (or copies the main one)
+// Revenant sender. Runs on the MacBook: finds the old Mac, adds a virtual display (or copies the main one)
 // and streams it there.
 // All mutable state is confined to `queue`.
 import AppKit
@@ -435,7 +435,7 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
         } else {
             let descriptor = CGVirtualDisplayDescriptor()
             descriptor.queue = queue
-            descriptor.name = "Mac Revive"
+            descriptor.name = "Revenant"
             descriptor.maxPixelsWide = UInt32(picture.width)
             descriptor.maxPixelsHigh = UInt32(picture.height)
             descriptor.sizeInMillimeters = CGSize(width: 597, height: 597 * picture.height / picture.width)

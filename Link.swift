@@ -6,10 +6,10 @@ import QuartzCore
 import Security
 
 let linkPort: NWEndpoint.Port = 47800
-let linkService = "_macrevive._tcp"   // how the MacBook finds old Macs on the network
+let linkService = "_revenant._tcp"   // how the MacBook finds old Macs on the network
 // A killed or sleeping peer does not always close the connection, and TCP keepalive did not catch it.
 let linkJobPort: NWEndpoint.Port = 47801     // files to process, apart from the screen
-let linkJobService = "_macrevive-job._tcp"
+let linkJobService = "_revenant-job._tcp"
 let silenceLimit: CFTimeInterval = 5
 
 enum MessageType: UInt8 {

@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds Open Mac Revive (MacBook) and its receiver (old Intel Mac) into build/.
+# Builds Revenant (MacBook) and its receiver (old Intel Mac) into build/.
 set -euo pipefail
 cd "${0:a:h}"
 
@@ -35,26 +35,26 @@ EOF
 }
 
 # The receiver is built for the old Macs only: x86_64, Catalina 10.15 or later.
-receiver="build/Open Mac Revive Receptor.app"
-bundle "Open Mac Revive Receptor" local.imacpantalla.receiver pantalla "<key>LSMinimumSystemVersion</key><string>10.15</string>"
+receiver="build/Revenant Receptor.app"
+bundle "Revenant Receptor" local.imacpantalla.receiver pantalla "<key>LSMinimumSystemVersion</key><string>10.15</string>"
 cp Receiver.swift build/main.swift   # top-level code must live in main.swift
 xcrun swiftc -O -swift-version 5 -target x86_64-apple-macos10.15 \
   Link.swift Jobs.swift build/main.swift -o "$receiver/Contents/MacOS/pantalla"
 
 # The sender runs on Apple silicon and Intel alike.
-bundle "Open Mac Revive" local.imacpantalla.sender OpenMacRevive "<key>LSUIElement</key><true/>
+bundle "Revenant" local.imacpantalla.sender Revenant "<key>LSUIElement</key><true/>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
-<key>NSBonjourServices</key><array><string>_macrevive._tcp</string><string>_macrevive-job._tcp</string></array>
+<key>NSBonjourServices</key><array><string>_revenant._tcp</string><string>_revenant-job._tcp</string></array>
 <key>NSLocalNetworkUsageDescription</key><string>Para encontrar tu Mac antiguo y enviarle la pantalla.</string>"
-cp brand/menubar.svg "build/Open Mac Revive.app/Contents/Resources/"
+cp brand/menubar.svg "build/Revenant.app/Contents/Resources/"
 cp App.swift build/main.swift
 for arch in arm64 x86_64; do
   xcrun swiftc -O -swift-version 5 -target $arch-apple-macos14.0 -import-objc-header VirtualDisplay.h \
     Link.swift Sender.swift SendJobs.swift build/main.swift -o build/sender-$arch
 done
-lipo -create build/sender-arm64 build/sender-x86_64 -output "build/Open Mac Revive.app/Contents/MacOS/OpenMacRevive"
+lipo -create build/sender-arm64 build/sender-x86_64 -output "build/Revenant.app/Contents/MacOS/Revenant"
 # Kept under this name: the MacBook's AirDrop service looks for it.
-xcrun clang -O2 -arch arm64 -arch x86_64 held.c -o "build/Open Mac Revive.app/Contents/MacOS/imac-pantalla"
+xcrun clang -O2 -arch arm64 -arch x86_64 held.c -o "build/Revenant.app/Contents/MacOS/imac-pantalla"
 rm build/main.swift build/sender-arm64 build/sender-x86_64
 
 # A stable signature keeps the permissions granted to each app across rebuilds.
@@ -63,5 +63,5 @@ sign() {
   codesign --force --sign "${identity:--}" "$2"
 }
 sign "Developer ID Application" "$receiver"
-sign "Apple Development" "build/Open Mac Revive.app/Contents/MacOS/imac-pantalla"
-sign "Apple Development" "build/Open Mac Revive.app"
+sign "Apple Development" "build/Revenant.app/Contents/MacOS/imac-pantalla"
+sign "Apple Development" "build/Revenant.app"

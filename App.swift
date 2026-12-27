@@ -173,7 +173,7 @@ struct SettingsView: View {
                             .font(.callout).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Toggle("Encender Mac Revive", isOn: $model.enabled).toggleStyle(.switch).labelsHidden()
+                    Toggle("Encender Revenant", isOn: $model.enabled).toggleStyle(.switch).labelsHidden()
                 }
             }
             Section {
@@ -267,8 +267,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private func updateIcon() {
         let connected = model.state == .connected
         let image = Bundle.main.url(forResource: "menubar", withExtension: "svg").flatMap(NSImage.init(contentsOf:))
-            ?? NSImage(systemSymbolName: "display", accessibilityDescription: "Open Mac Revive")
-        image?.accessibilityDescription = "Open Mac Revive"
+            ?? NSImage(systemSymbolName: "display", accessibilityDescription: "Revenant")
+        image?.accessibilityDescription = "Revenant"
         image?.isTemplate = true
         statusItem.button?.image = image
         statusItem.button?.appearsDisabled = !connected
@@ -280,7 +280,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         menu.addItem(NSMenuItem(title: model.statusText, action: nil, keyEquivalent: ""))
         if let stats = model.statsText { menu.addItem(NSMenuItem(title: stats, action: nil, keyEquivalent: "")) }
         menu.addItem(.separator())
-        let use = item("Encender Mac Revive", #selector(toggle))
+        let use = item("Encender Revenant", #selector(toggle))
         use.state = model.enabled ? .on : .off
         menu.addItem(use)
         let sides = NSMenu()
@@ -332,7 +332,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc private func showSettings() {
         if window == nil {
             let created = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model)))
-            created.title = "Open Mac Revive"
+            created.title = "Revenant"
             created.styleMask = [.titled, .closable]
             created.isReleasedWhenClosed = false
             created.delegate = self

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- MacBook only. While Open Mac Revive is connected, keep Apple's peer-to-peer Wi-Fi (AirDrop) off: it makes
+<!-- MacBook only. While Revenant is connected, keep Apple's peer-to-peer Wi-Fi (AirDrop) off: it makes
      the radio hop channels and stalls the stream. Turned back on when the app quits.
      Remove: sudo launchctl bootout system /Library/LaunchDaemons/local.imacpantalla.awdl.plist
              sudo rm /Library/LaunchDaemons/local.imacpantalla.awdl.plist -->
