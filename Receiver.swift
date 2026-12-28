@@ -50,12 +50,27 @@ final class Receiver: NSObject, NSApplicationDelegate {
     private var giveBackSignal: DispatchSourceSignal?
     private var lastHeard: CFTimeInterval = 0
     private var watchdog: DispatchSourceTimer?
-    private let jobs = JobServer()
     private let sound = SoundPlayer()
+    private var statusItem: NSStatusItem?
+
+    private func showReceiverMenu() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item.button?.title = "Revenant"
+        let menu = NSMenu()
+        menu.addItem(NSMenuItem(title: "Listo para recibir la pantalla", action: nil, keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "Abre Revenant en el otro Mac", action: nil, keyEquivalent: ""))
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "Salir de Revenant Receptor", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        item.menu = menu
+        statusItem = item
+    }
 
     /// Called directly: at the login screen AppKit never reports "did finish launching".
     func start() {
         log("start, uid \(getuid()), screens \(NSScreen.screens.count)")
+        if !testing, getuid() != 0, !FileManager.default.fileExists(atPath: Pairing.machine.path) {
+            showReceiverMenu()
+        }
         let screen = (NSScreen.main ?? NSScreen.screens.first)!
         let frame = screen.frame
         panel = testing ? CGSize(width: 2560, height: 1440)
@@ -107,8 +122,6 @@ final class Receiver: NSObject, NSApplicationDelegate {
 
         listen()
         listenForQuick()
-        // Not at the login screen, where this runs as root.
-        if getuid() != 0, !testing { jobs.start() }
     }
 
     private func listen() {
@@ -472,6 +485,35 @@ final class Receiver: NSObject, NSApplicationDelegate {
     }
 }
 
+/// A manual installation runs in the user's session. Never prompt at the login window.
+func acceptInvitation() -> Bool {
+    NSApp.activate(ignoringOtherApps: true)
+    let panel = NSOpenPanel()
+    panel.title = "Enlazar este Mac"
+    panel.message = "En el Mac nuevo, abre Revenant y envía la invitación. Elige aquí el archivo Enlazar.revenant que has recibido de tu propio Mac."
+    panel.prompt = "Enlazar"
+    panel.allowedFileTypes = ["revenant"]
+    panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+    while panel.runModal() == .OK, let url = panel.url {
+        do {
+            let key = try Pairing.read(url)
+            try Pairing.save(key, to: Pairing.personal)
+            let done = NSAlert()
+            done.messageText = "Este Mac está listo"
+            done.informativeText = "Deja Revenant abierto en los dos Macs. Para volver a usar este Mac, pulsa Esc. Borra las copias de la invitación, porque dan acceso a la conexión."
+            done.addButton(withTitle: "Continuar")
+            done.runModal()
+            return true
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "No se pudo guardar la invitación"
+            alert.informativeText = "Elige el archivo .revenant del Mac nuevo. Si ya hay una clave en este Mac, se conservará."
+            alert.runModal()
+        }
+    }
+    return false
+}
+
 let logs = NSHomeDirectory() + "/Library/Logs"
 if !testing {
     try? FileManager.default.createDirectory(atPath: logs, withIntermediateDirectories: true)
@@ -483,5 +525,8 @@ app.setActivationPolicy(.accessory)
 let receiver = Receiver()
 app.delegate = receiver
 app.finishLaunching()
+if Pairing.key == nil {
+    guard !testing, getuid() != 0, acceptInvitation() else { exit(0) }
+}
 receiver.start()
 app.run()

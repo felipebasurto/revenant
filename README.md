@@ -1,176 +1,103 @@
-<p align="center"><img src="docs/banner.png" alt="Revenant: your old Mac is back" width="800"></p>
+<p align="center"><img src="docs/banner.png" alt="Revenant. Your old Mac is back." width="800"></p>
 
-<p align="center">
-Turn an old Intel Mac into a second display and speakers for your new Mac, and let it do background work for you.
-</p>
+# Use your iMac as a second display
 
-<p align="center">No accounts · no subscription · no cable required · MIT license</p>
+Extend your desktop onto an Intel Mac or mirror your screen. Connect the Macs directly with an Ethernet cable or use the same Wi-Fi network. You can play sound through the iMac, too.
 
-## Why
+**[Download both apps for macOS](https://github.com/felipebasurto/revenant/releases/download/v1.1/Revenant-1.1.zip)**  ·  **[Guía ilustrada en español (PDF)](docs/Guia-Revenant.pdf)**  ·  [Release notes](https://github.com/felipebasurto/revenant/releases/tag/v1.1)
 
-A ten-year-old iMac still has a great screen and good speakers, and a processor that is not much use as a main computer any more. Apple's Target Display Mode does not work with Apple Silicon Macs. Revenant puts those machines back to work, without buying anything.
+<img src="docs/ajustes.png" align="right" width="320" alt="Revenant connected by cable, with the iMac to the right of the MacBook">
 
-## What it does
+### ¿Qué abro en cada Mac?
 
-<img src="docs/ajustes.png" align="right" width="330" alt="The Revenant window (the interface is in Spanish for now)">
+**Mac nuevo** — abre **Revenant**. Envía la invitación por AirDrop o guárdala en una memoria USB privada.
 
-**Display**
-- The two Macs find each other on the network.
-- Extra desktop, or a mirror of the main one.
-- Matches the resolution of the old panel; on 4K and 5K panels, exactly half.
-- The pointer is drawn on the old Mac, so it does not wait for the video.
-- Works at its login screen too. <kbd>Esc</kbd> gives the old Mac back.
+**iMac** — abre **Revenant Receptor**. Selecciona **Enlazar.revenant**, pulsa **Enlazar** y borra todas las copias de la invitación.
 
-**Speakers**
-- What your new Mac plays comes out of the old one, uncompressed. The volume keys move the volume there.
-- With headphones or another output chosen, sound stays where you put it. During a call it stays on the new Mac, so that nobody hears an echo.
+**Mac nuevo** — permite el acceso a la pantalla y a la red local. Elige **Pantalla extra** para mover ventanas al iMac o **La misma imagen** para duplicar la pantalla.
 
-**Send it to the other Mac**
-- Drop a video and get it back compressed.
-- Drop audio or video and get it back transcribed, as text and subtitles.
-- Runs at low priority while the Mac keeps being a display.
-
-**Privacy**
-- Everything is encrypted between your two Macs, with a key only they hold. Nothing goes to the internet.
+Pulsa **Esc** en el iMac para recuperarlo. Para volver a conectarlo, pulsa **Reanudar** en el Mac nuevo.
 
 <br clear="right">
 
+[Descarga la guía de ocho páginas](https://github.com/felipebasurto/revenant/releases/download/v1.1/Guia-Revenant.pdf) para seguir cada paso con dibujos y capturas. No necesitas usar Terminal.
+
+## Which app goes where?
+
+| Computer | App | Requirements |
+| --- | --- | --- |
+| The Mac you work on | **Revenant** | Apple silicon or Intel, macOS 14 Sonoma or later. Sound needs 14.2 or later. |
+| The Mac you use as a display | **Revenant Receptor** | Intel Mac, macOS 10.15 Catalina or later |
+
+The interface is in Spanish. The instructions below use the exact button labels. To check a Mac's hardware and software, choose **About This Mac** from the Apple menu.
+
+## Set up with Finder
+
+1. **On both Macs**, sign in. Connect a network cable between them, using a USB Ethernet adapter if needed, or join the same Wi-Fi network. Revenant prefers the cable and can switch back to Wi-Fi if you unplug it.
+2. **On the new Mac**, download and unzip [Revenant-1.1.zip](https://github.com/felipebasurto/revenant/releases/download/v1.1/Revenant-1.1.zip). Copy **Revenant** into Applications. Pass the ZIP to the iMac using AirDrop or a private USB drive. You can ignore the **Avanzado** folder.
+3. **On the iMac**, unzip the archive, drag **Revenant Receptor** into Applications and open it. Leave the file picker open while you create the invitation.
+4. **On the new Mac**, open **Revenant**. Click **Enviar por AirDrop…** and select your iMac, or **Guardar en USB…** and choose a folder on your USB drive. If already paired, skip this and the next step.
+5. **On the iMac**, select **Enlazar.revenant** from Downloads or the USB drive. Click **Enlazar**, then **Continuar**. Delete all copies of the invitation. Keep the receiver running.
+6. **On the new Mac**, allow screen recording and local network access when prompted. If macOS asks you to quit and reopen the app, do so. Allow incoming connections on the iMac if prompted. Look for **Conectado por cable** or **Conectado por Wi-Fi**.
+
+> **Keep the invitation private.** It contains the reusable secret that grants access to the connection. Only accept an invitation you created. Never email it, upload it to a shared folder or include it in a bug report.
+
+## Use it every day
+
+| I want to… | What to do |
+| --- | --- |
+| See the same screen on both Macs | Select **La misma imagen**. |
+| Move a window to the iMac | Select **Pantalla extra**. Choose **Izquierda** (left), **Arriba** (above) or **Derecha** (right). Drag the window by its title bar past that edge. **Auto** keeps the arrangement set in macOS. |
+| Read larger text | Open **Más opciones → Tamaño del texto**. Choose **Grande** or **Muy grande**. |
+| Use the iMac speakers | Turn on **Sonido en el otro Mac**. Sound stays on the new Mac during calls or when another output such as headphones is selected. |
+| Use the iMac on its own | Press **Esc** on its keyboard or **Pausar** on the new Mac. Click **Reanudar** to reconnect. |
+| Find the window after closing it | Click the monitor icon in the new Mac's menu bar, then **Abrir Revenant…**. |
+| Connect after a restart | Open the receiver on the iMac, then Revenant on the new Mac. You can add the receiver to Login Items and select **Más opciones → Abrir al iniciar sesión** on the new Mac. |
+
+## Updates
+
+Choose **Buscar actualizaciones…** from the menu bar or **Más opciones**. Revenant checks GitHub's latest published release only when you ask. If a newer version is available, **Ver descarga en GitHub** opens the download page in your browser. Installation is manual.
+
+**Coming from 1.0?** [Download the ZIP](https://github.com/felipebasurto/revenant/releases/download/v1.1/Revenant-1.1.zip) directly. Pause the display, quit the apps, and replace each with the matching app in Applications. Reopen the receiver first. Keep your existing key. The video compression and transcription tools have been removed. If you installed a system-wide receiver in 1.0, use the [login-screen update steps](docs/advanced.md#update-an-existing-login-screen-installation).
+
+## If something goes wrong
+
+| What you see | What to try |
+| --- | --- |
+| **Buscando tu otro Mac…** | Make sure the receiver is open. Check both ends of the Ethernet cable or use the same Wi-Fi network. Allow local network access. Select **Buscar automáticamente** if you previously entered an address. |
+| **Permite mostrar la pantalla** | Click **Abrir Ajustes**. Enable Revenant under Privacy & Security → Screen Recording or Screen & System Audio Recording. Reopen the app if prompted. |
+| Just wallpaper on the iMac | The extra desktop is ready. Drag a window across, or select **La misma imagen**. |
+| Missing invitation | On the new Mac, choose **Más opciones → Enlazar otro Mac**. Keep the new copy private. The receiver won't overwrite an existing key. |
+| The receiver won't start | Check that another copy isn't running. Its log is in `~/Library/Logs/imac-pantalla.log`. |
+
+[Report a problem](https://github.com/felipebasurto/revenant/issues) with both Mac models, macOS versions, connection type and the step where it stopped working. Leave out personal information and keys.
+
 ## How it works
 
-```mermaid
-flowchart LR
-    A["New Mac<br/>captures the display"] -- "small change: exact pixels" --> B["Old Mac<br/>shows it"]
-    A -- "big change: H.264" --> B
-    A -- "sound: 16-bit PCM" --> B
-    A -- "video and audio files" --> C["Old Mac<br/>ffmpeg · whisper.cpp"]
-    C -- "result" --> A
-```
+The Macs discover each other with Bonjour and send picture, pointer and optional sound over an encrypted local connection. No account or relay server is needed. The manual update check contacts GitHub separately.
 
-- **Small changes skip the video encoder**, which takes about 8 ms whatever is in the frame. Typing, menus or a blinking cursor travel as the exact pixels that changed, squeezed with LZ4.
-- **Big changes go as video.** H.264 rather than HEVC on purpose: graphics cards of that era decode it in hardware. When the picture stops moving, exact pixels replace it.
-- **Sound waits just long enough.** Wi‑Fi delivers in fits and starts, so the old Mac holds a little sound, as much as the network turns out to need. It also plays up to 0.2 % faster or slower, because the clocks of two Macs never agree.
-- **The cable wins.** If both Macs are also joined by Ethernet or Thunderbolt, it moves there by itself, and back to Wi‑Fi when you unplug it.
-- Everything on its way is encrypted with TLS.
+- **Small changes** such as text and menus travel as exact blocks of the captured image compressed with LZ4.
+- **Large changes** use H.264 so older Intel Macs can decode them in hardware. When movement stops, the sender refines the image with exact blocks.
+- **The pointer** is drawn on the receiver. Sound uses 16-bit PCM with buffering to account for network jitter.
+- **The extra desktop** uses Apple's private `CGVirtualDisplay` API. A future macOS change could affect it. Wide panels above 2560 pixels use half their native width and height in the sharpest setting.
 
-## Measured
+We've tested a MacBook Air M4 with a 27-inch 2013 iMac on Ethernet and Wi-Fi. Frame rate and latency depend on the workload. We haven't verified an Intel sender, 4K or 5K panels, or audio switching during calls and with headphones.
 
-27" iMac, late 2013 (i5, GTX 775M, Catalina) with a MacBook Air M4, over Wi‑Fi:
+## Build and test
 
-| | |
-|---|---|
-| Small change, ready on the old Mac | 8 ms *before* the new Mac's own screen shows it (median; 9 in 10 within 4 ms after) |
-| Whole page scrolling | 5 ms after it (median; 9 in 10 within 41 ms) |
-| Work on both Macs for a small change, network aside | about 1.3 ms |
-| Pointer delay | about 5 ms |
-| Sound delay | about 80 ms, one short gap in 48 s |
-| Frames per second with motion, at 2560 × 1440 | 56–60 |
-| Decoding one frame | 2 ms |
-| Transcribing 25 s of synthetic Spanish speech | 18 s |
-| Sending a 7.5 s, 86 MB video to transcribe (only its sound travels) | 0.3 s |
-| Compressing a 30 s 1080p test video, transfer included | 25 s (75 → 20 MB) |
-
-The first two rows do not count the refresh of the old panel. When the whole screen changes at once, Wi‑Fi needs about 0.2 s to catch up. `./prueba.sh` checks blocks and sound, and measures the delay on your Mac alone.
-
-## Requirements
-
-| | Minimum | Tested |
-|---|---|---|
-| New Mac | macOS 14 (14.2 for sound), Apple Silicon or Intel | MacBook Air M4 |
-| Old Mac | Intel with macOS 10.15 | 27" iMac, 2013 |
-
-## Install
-
-On the old Mac, turn on *System Preferences → Sharing → Remote Login*. Everything else is done from the new one.
-
-**1. Get the apps and create the key**
-
-Download the zip from the [latest release](https://github.com/felipebasurto/revenant/releases/latest), unzip it and open Terminal in its folder. Or build them, with the Xcode command line tools:
+With the Xcode command line tools installed on the new Mac:
 
 ```sh
-git clone https://github.com/felipebasurto/revenant && cd revenant
+git clone https://github.com/felipebasurto/revenant.git
+cd revenant
 ./build.sh
 ```
 
-The key is what lets your two Macs talk to each other, and nobody else:
+The two apps are in `build/`. For a normal installation, use the signed ZIP above. See [advanced setup](docs/advanced.md) for running the receiver at the login screen.
 
-```sh
-head -c 32 /dev/urandom > ~/.imac-pantalla-key && chmod 600 ~/.imac-pantalla-key
-```
+- `./prueba.sh` checks image blocks and sound and exercises a local display connection with the existing pairing key.
+- `./prueba.sh --cable` scrolls a repeatable text sample at three sizes on an already-connected extended display. Confirm **Conectado por cable** first. Compare the steady portion of each run, excluding opening and closing the window. Acknowledgements exclude the panel's physical refresh.
+- `swiftc Updates.swift tests/UpdatesTest.swift -o /tmp/revenant-updates && /tmp/revenant-updates` tests version comparison offline. Add `--live` to the executable to check the public GitHub endpoint.
+- `uv run --with reportlab docs/guia.py` regenerates the illustrated guide on macOS. `./release.sh --asc` builds the ZIP with Developer ID signing and Apple notarization using configured ASC credentials.
 
-**2. Install the receiver on the old Mac** (change `user@old-mac.local`)
-
-```sh
-old=user@old-mac.local
-COPYFILE_DISABLE=1 tar -cf - -C build "Revenant Receptor.app" -C "$PWD" local.imacpantalla.receiver.plist -C "$HOME" .imac-pantalla-key \
-  | ssh $old 'mkdir -p revenant-tmp && tar -xf - -C revenant-tmp'
-ssh -t $old 'cd revenant-tmp && sudo sh -c "
-  rm -rf \"/Applications/Revenant Receptor.app\"
-  ditto \"Revenant Receptor.app\" \"/Applications/Revenant Receptor.app\"
-  mkdir -p \"/Library/Application Support/imac-pantalla\"
-  install -g admin -m 640 .imac-pantalla-key \"/Library/Application Support/imac-pantalla/key\"
-  install -o root -g wheel -m 644 local.imacpantalla.receiver.plist /Library/LaunchAgents/
-  /usr/libexec/ApplicationFirewall/socketfilterfw --add \"/Applications/Revenant Receptor.app\"
-  /usr/libexec/ApplicationFirewall/socketfilterfw --unblockapp \"/Applications/Revenant Receptor.app\"
-" && cd .. && rm -rf revenant-tmp && sudo reboot'
-```
-
-**3. Open the app on the new Mac**
-
-```sh
-ditto build/Revenant.app ~/Applications/Revenant.app && open ~/Applications/Revenant.app
-```
-
-Grant the screen recording and local network permissions.
-
-**4. Optional: video and transcription**
-
-Needs `git` and `cmake`. Downloads ffmpeg and the speech model (about 600 MB) and copies them to the old Mac:
-
-```sh
-./herramientas.sh user@old-mac.local
-```
-
-**5. Optional: fewer Wi‑Fi stalls**
-
-AirDrop makes the radio hop between channels. This service turns it off only while you are connected:
-
-```sh
-sudo install -o root -g wheel -m 644 local.imacpantalla.awdl.plist /Library/LaunchDaemons/
-sudo launchctl bootstrap system /Library/LaunchDaemons/local.imacpantalla.awdl.plist
-```
-
-## Troubleshooting
-
-| Symptom | Check |
-|---|---|
-| «Buscando tu otro Mac…» (looking for your other Mac) never ends | Both Macs must be on the same network. If it blocks discovery, type the address by hand. |
-| «Falta el permiso de grabación de pantalla» (screen recording permission missing) | System Settings → Privacy & Security. |
-| Jobs fail | The old Mac must be logged in and have the tools from step 4. |
-| The receiver does not start | `~/Library/Logs/imac-pantalla.log` on the old Mac. |
-
-## Limitations
-
-- The extra desktop uses a private macOS API (`CGVirtualDisplay`): an update can break it.
-- The app's interface is only in Spanish for now.
-- Both apps must be from the same version: install them together.
-- Not tested: over a real cable, with an Intel sender, on 4K and 5K panels, or sound with headphones and during a call.
-- Compressing HDR video drops the HDR.
-
-## Code
-
-| File | What it is |
-|---|---|
-| `Sender.swift`, `App.swift`, `SendJobs.swift` | New Mac: display, interface and job queue |
-| `Receiver.swift`, `Jobs.swift` | Old Mac: showing the picture and running jobs |
-| `Link.swift` | The shared protocol, over TCP with TLS |
-| `Patch.swift`, `blocks.c` | Small changes as exact pixels: finding, packing and painting them |
-| `SoundCapture.swift`, `SoundPlayer.swift`, `sound.c` | Taking the sound on the new Mac, and playing it at a steady pace on the old one |
-| `prueba.sh`, `prueba.swift` | Check of blocks and sound, and delay measurement |
-| `build.sh`, `release.sh` | Building both apps, and packing a release |
-| `brand/`, `web/` | Icon and landing page |
-
-Contributions are welcome, especially testing on other old Macs.
-
----
-
-<sub>ffmpeg and whisper.cpp are downloaded separately and have their own licenses. Mac and iMac are Apple trademarks; this project is not affiliated with Apple.</sub>
+[MIT license](LICENSE). Mac and iMac are Apple trademarks. This project is independent of Apple.

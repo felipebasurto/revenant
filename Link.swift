@@ -5,14 +5,12 @@ import Network
 import QuartzCore
 import Security
 
-/// For prueba.sh: other ports, so that it can run next to the installed app, and no window, announcement or jobs.
+/// For prueba.sh: other ports, so that it can run next to the installed app, and no window or announcement.
 let testing = CommandLine.arguments.contains("--prueba")
 let linkPort: NWEndpoint.Port = testing ? 47810 : 47800
 let linkService = "_revenant._tcp"   // how the MacBook finds old Macs on the network
 // A killed or sleeping peer does not always close the connection, and TCP keepalive did not catch it.
-let linkJobPort: NWEndpoint.Port = 47801     // files to process, apart from the screen
 let linkQuickPort: NWEndpoint.Port = testing ? 47812 : 47802   // pointer and sound, so that they never queue behind a picture
-let linkJobService = "_revenant-job._tcp"
 let silenceLimit: CFTimeInterval = 5
 
 enum MessageType: UInt8 {
@@ -23,15 +21,7 @@ enum MessageType: UInt8 {
     case cursor = 5 // sender -> receiver: u32 sequence, u8 visible, u16 x, u16 y; echoed back once drawn
     case cursorImage = 6  // sender -> receiver: u16 width, u16 height, u16 hotX, u16 hotY, PNG
     case hello = 7  // receiver -> sender on connect: u16 width, u16 height of its panel in pixels, u8 1 = takes patches, u8 1 = plays sound
-    // Jobs, on their own connection:
-    case job = 8        // sender -> receiver: JSON {kind, extension}; the file follows
-    case chunk = 9      // a piece of a file, either direction
-    case end = 10       // that file is complete
-    case progress = 11  // receiver -> sender: JSON {note, fraction}; fraction < 0 when unknown
-    case result = 12    // receiver -> sender: JSON {suffix, size}; the file follows
-    case failed = 13    // receiver -> sender: why, as text
-    case done = 14      // receiver -> sender: every result has been sent
-    // The screen again:
+    // Keep the original wire numbers so existing receivers can still display the screen.
     case patch = 15     // sender -> receiver: only the blocks that changed, see Patch.swift; acknowledged like video
     case refresh = 16   // receiver -> sender: a picture could not be used, send a whole one
     // Sound, along with the pointer:
@@ -45,12 +35,58 @@ func log(_ text: String) {
     fputs("\(formatter.string(from: Date())) \(text)\n", stderr)
 }
 
+/// Existing machine-wide installations also work at the login screen. A Finder
+/// installation only needs the user's home folder, on both Macs.
+enum Pairing {
+    static let machine = URL(fileURLWithPath: "/Library/Application Support/imac-pantalla/key")
+    static let personal = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".imac-pantalla-key")
+    static let header = Data("Revenant/1\n".utf8)
+    static var key: Data? {
+        for url in [machine, personal] {
+            if let data = try? Data(contentsOf: url), data.count >= 32 { return data }
+        }
+        return nil
+    }
+
+    /// Never replace an existing pairing or follow a destination symlink.
+    static func save(_ data: Data, to url: URL) throws {
+        let fd = open(url.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let count = data.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
+        guard close(fd) == 0, count == data.count else {
+            unlink(url.path)
+            throw CocoaError(.fileWriteUnknown)
+        }
+    }
+
+    static func export(to url: URL) throws {
+        if key == nil {
+            var bytes = [UInt8](repeating: 0, count: 32)
+            guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            try save(Data(bytes), to: personal)
+        }
+        guard let key, key.count == 32 else { throw CocoaError(.fileReadCorruptFile) }
+        try save(header + key, to: url)
+    }
+
+    static func read(_ url: URL) throws -> Data {
+        let length = header.count + 32
+        let info = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
+        guard info.isRegularFile == true, info.isSymbolicLink != true, info.fileSize == length else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let data = try Data(contentsOf: url)
+        guard data.count == length, data.starts(with: header) else { throw CocoaError(.fileReadCorruptFile) }
+        return Data(data.dropFirst(header.count))
+    }
+}
+
 /// Both Macs hold the same random key; nobody else on the network can connect or read the screen.
 /// `service` tells Wi-Fi which packets go first.
 func linkParameters(_ service: NWParameters.ServiceClass = .interactiveVideo) -> NWParameters {
-    // The iMac keeps it system-wide because the receiver also runs at the login screen.
-    let paths = ["/Library/Application Support/imac-pantalla/key", NSHomeDirectory() + "/.imac-pantalla-key"]
-    guard let key = paths.lazy.compactMap({ FileManager.default.contents(atPath: $0) }).first, key.count >= 32 else {
+    guard let key = Pairing.key else {
         log("missing key file")
         exit(1)
     }
@@ -92,29 +128,6 @@ extension NWConnection {
             if let error = error { log("send failed: \(error)") }
             then?(error == nil)
         })
-    }
-
-    /// Streams a file as chunks, the next one only when the network took the last.
-    func sendFile(_ url: URL, progress: @escaping (Int) -> Void, done: @escaping (Bool) -> Void) {
-        guard let reader = try? FileHandle(forReadingFrom: url) else { return done(false) }
-        var sent = 0
-        func next() {
-            let chunk = reader.readData(ofLength: 262_144)
-            if chunk.isEmpty {
-                reader.closeFile()
-                return sendMessage(.end, Data([0]), then: done)
-            }
-            sendMessage(.chunk, chunk) { ok in
-                guard ok else {
-                    reader.closeFile()
-                    return done(false)
-                }
-                sent += chunk.count
-                progress(sent)
-                next()
-            }
-        }
-        next()
     }
 
     /// Calls `handler` for every message until the connection ends, then `ended` once.

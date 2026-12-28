@@ -150,28 +150,54 @@ func playTone(seconds: Double) {
 final class Mover: NSView {
     var step = 0
     let page: Bool
-    private lazy var lines = (0..<400).map { n in (0..<14).map { _ in String(UInt32.random(in: 0...UInt32.max), radix: 36) }.joined(separator: " ") + " \(n)" }
+    private lazy var lines = (0..<400).map { n in (0..<14).map { col in String(UInt32(truncatingIfNeeded: (n * 14 + col) * 2654435761), radix: 36) }.joined(separator: " ") + " \(n)" }
+    // Cache the page so drawing thousands of glyphs never sets the benchmark frame rate.
+    private lazy var sheet: NSImage = {
+        let image = NSImage(size: NSSize(width: bounds.width, height: 400 * 16))
+        image.lockFocus()
+        let rect = NSRect(origin: .zero, size: image.size)
+        NSColor.textBackgroundColor.setFill()
+        rect.fill()
+        for row in 0..<400 {
+            let text = (0..<3).map { self.lines[(row + $0) % 400] }.joined(separator: "  ")
+            (text as NSString).draw(at: NSPoint(x: 6, y: rect.height - CGFloat(row + 1) * 16),
+                withAttributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.textColor])
+        }
+        image.unlockFocus()
+        return image
+    }()
     init(frame: NSRect, page: Bool) { self.page = page; super.init(frame: frame) }
     required init?(coder: NSCoder) { nil }
+    func prepare() { if page && bounds.width > 1500 { _ = sheet } }
     @objc func tick(_ link: CADisplayLink) { step += 1; needsDisplay = true }
     override func draw(_ rect: NSRect) {
         if !page { NSColor(white: step % 2 == 0 ? 0.35 : 0.55, alpha: 1).setFill(); bounds.fill(); return }
-        NSColor.textBackgroundColor.setFill()
-        bounds.fill()
-        let shift = step * 5
-        for row in 0...Int(bounds.height / 16) {
-            (lines[(row + shift / 16) % lines.count] as NSString)
-                .draw(at: NSPoint(x: 6, y: bounds.height - CGFloat(row * 16) + CGFloat(shift % 16) - 16),
-                      withAttributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.textColor])
+        // Keep the original small-window load. Rasterizing at Retina scale otherwise
+        // changes the antialiasing and the number of bytes each patch needs.
+        if bounds.width <= 1500 {
+            NSColor.textBackgroundColor.setFill()
+            bounds.fill()
+            let shift = step * 5
+            for row in 0...Int(bounds.height / 16) {
+                (lines[(row + shift / 16) % lines.count] as NSString)
+                    .draw(at: NSPoint(x: 6, y: bounds.height - CGFloat(row * 16) + CGFloat(shift % 16) - 16),
+                          withAttributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.textColor])
+            }
+            return
         }
+        let top = bounds.height + CGFloat(step * 5 % 6400)
+        sheet.draw(at: NSPoint(x: 0, y: top - 6400), from: .zero, operation: .copy, fraction: 1)
+        if top > 6400 { sheet.draw(at: NSPoint(x: 0, y: top - 12800), from: .zero, operation: .copy, fraction: 1) }
     }
 }
 
-func move(page: Bool, seconds: Double, on screen: NSScreen) {
-    let frame = page ? screen.visibleFrame : NSRect(x: screen.frame.minX + 200, y: screen.frame.minY + 200, width: 10, height: 16)
+func move(page: Bool, seconds: Double, on screen: NSScreen, region: NSRect? = nil) {
+    let frame = region ?? (page ? screen.visibleFrame : NSRect(x: screen.frame.minX + 200, y: screen.frame.minY + 200, width: 10, height: 16))
     let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
     let view = Mover(frame: NSRect(origin: .zero, size: frame.size), page: page)
+    view.prepare()
     (window.ignoresMouseEvents, window.isReleasedWhenClosed, window.contentView) = (true, false, view)
+    if region != nil { window.level = .floating }
     window.setFrame(frame, display: false)
     window.orderFrontRegardless()
     let link = view.displayLink(target: view, selector: #selector(Mover.tick))
@@ -190,6 +216,20 @@ if CommandLine.arguments.contains("bloques") { checkBlocks(); checkSound(); exit
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 app.finishLaunching()
+// Exercise an already running sender without creating another connection or playing audio.
+if CommandLine.arguments.contains("--cable") {
+    guard let screen = NSScreen.screens.first(where: { $0.localizedName == "Revenant" }) else { exit(1) }
+    for height: CGFloat in [150, 1170] {
+        print(Date(), height)
+        let region = NSRect(x: screen.frame.minX + 50, y: screen.frame.minY + 100, width: 900, height: height)
+        move(page: true, seconds: 7, on: screen, region: region)
+        wait(2)
+    }
+    print(Date(), screen.visibleFrame.size)
+    move(page: true, seconds: 10, on: screen, region: screen.visibleFrame)
+    wait(2)
+    exit(0)
+}
 let engine = Engine()
 engine.start()
 /// Lets AppKit work, too: without its events it does not learn of new displays.

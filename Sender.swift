@@ -30,7 +30,7 @@ enum PictureSize: String, CaseIterable {
 /// Where the iMac stands next to the MacBook; `asIs` leaves the macOS arrangement alone.
 enum Side: String, CaseIterable {
     case asIs, left, above, right
-    var name: String { ["asIs": "Sin tocar", "left": "Izquierda", "above": "Arriba", "right": "Derecha"][rawValue]! }
+    var name: String { ["asIs": "Auto", "left": "Izquierda", "above": "Arriba", "right": "Derecha"][rawValue]! }
 }
 
 enum Preferences {
@@ -64,7 +64,7 @@ enum Preferences {
 }
 
 enum LinkState: Equatable {
-    case searching, connected
+    case searching, connected, permission
     case paused(String)
     case problem(String)
 }
@@ -87,6 +87,7 @@ struct LinkStats {
 }
 
 final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
+    var onConnection: ((Bool, String?) -> Void)?
     var onState: ((LinkState) -> Void)?     // called on the main thread
     var onStats: ((LinkStats) -> Void)?     // called on the main thread
     var onFound: (([String]) -> Void)?      // called on the main thread: old Macs seen on the network
@@ -133,6 +134,9 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
     private var credit = 0.0             // bytes that patches may use right now
     private var creditTime: CFTimeInterval = 0
     private var pictureArrived = false   // the iMac has decoded a frame of this connection
+    private var cableCapture = false // accessed only on captureQueue
+    private var broadMotion = false
+    private var lastWasVideo = false
     private var lastCapture: CFTimeInterval = 0
     private var dirtySince: CFTimeInterval = 0
     private var refinements = 0
@@ -290,13 +294,6 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
         self.browser = browser
     }
 
-    /// Where jobs go: the same Mac as the screen, on its other service.
-    func jobEndpoint(found names: [String]) -> NWEndpoint? {
-        if !Preferences.host.isEmpty { return .hostPort(host: NWEndpoint.Host(Preferences.host), port: linkJobPort) }
-        guard let name = Preferences.receiver.isEmpty ? names.first : Preferences.receiver else { return nil }
-        return .service(name: name, type: linkJobService, domain: "local.", interface: nil)
-    }
-
     private var targetName: String? {
         Preferences.receiver.isEmpty ? found.keys.sorted().first : Preferences.receiver
     }
@@ -404,7 +401,7 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
         // Without this App Nap may slow the timers of a background app.
         activity = ProcessInfo.processInfo.beginActivity(
             options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical], reason: "driving the iMac")
-        holdAirDropOff()
+        if !wired { holdAirDropOff() }
         teardown?.cancel()
         if drawsPointerRemotely {
             pointerFast = false
@@ -412,6 +409,11 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
         }
         soundWaiting = 0
         openQuickLink(beside: current)
+        let cable = wired
+        captureQueue.async { self.cableCapture = cable }
+        let peer: String?
+        if case .service(let name, _, _, _) = current.endpoint { peer = name } else { peer = nil }
+        DispatchQueue.main.async { self.onConnection?(cable, peer) }
         report(.connected)
         current.readMessages({ [weak self] type, payload in
             guard let self = self, self.connection === current else { return }
@@ -446,7 +448,10 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
         let changed = size != panel
         panel = size
         DispatchQueue.main.async { self.onPanel?(size) }
-        if source == nil { startSource() } else if changed { restartSource() } else { markDirty(); pump() }
+        if source == nil { startSource() }
+        else if changed { restartSource() }
+        else if stream == nil { startCapture() }
+        else { markDirty(); pump() }
         moveToWire()
     }
 
@@ -680,7 +685,7 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
                 guard self.source?.id == wanted.id, self.stream == nil else { return }
                 guard let target = content?.displays.first(where: { $0.displayID == wanted.id }) else {
                     if let error = error {
-                        self.report(.problem("Falta el permiso de grabación de pantalla"))
+                        self.report(.permission)
                         log("content error: \(error)")
                     }
                     self.queue.asyncAfter(deadline: .now() + 1) { self.startCapture() }
@@ -702,10 +707,23 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
                 do {
                     try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: self.captureQueue)
                 } catch {
+                    self.report(.problem("No se pudo mostrar la pantalla"))
                     return log("stream output: \(error)")
                 }
                 stream.startCapture { error in
-                    if let error = error { log("capture failed: \(error)") } else { log("capture started") }
+                    self.queue.async {
+                        guard self.stream === stream else { return }
+                        if let error {
+                            log("capture failed \(error)")
+                            self.stream = nil
+                            if self.connected {
+                                self.report(CGPreflightScreenCaptureAccess() ? .problem("No se pudo mostrar la pantalla") : .permission)
+                            }
+                        } else {
+                            log("capture started")
+                            if self.connected { self.report(.connected) }
+                        }
+                    }
                 }
                 self.stream = stream
             }
@@ -717,13 +735,32 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
         let arrived = CACurrentMediaTime()
         // Frames arrive while the GPU is still drawing them, and locking waits for it, about 4 ms. Not on `queue`:
         // the pointer would wait too.
-        CVPixelBufferLockBaseAddress(image, .readOnly)
-        CVPixelBufferUnlockBaseAddress(image, .readOnly)
-        queue.async {
+        // For a large redraw, let VideoToolbox wait for the GPU directly. Dirty rectangles
+        // are hints, so only take this shortcut after an actual oversized change.
+        let info = cableCapture ? CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
+            as? [[SCStreamFrameInfo: Any]] : nil
+        let rects = info?.first?[.dirtyRects] as? [NSValue]
+        let broad = rects?.contains { value in
+            let rect = value.rectValue
+            return rect.width * rect.height > 2_700_000
+        } ?? false
+        if !broad {
+            CVPixelBufferLockBaseAddress(image, .readOnly)
+            CVPixelBufferUnlockBaseAddress(image, .readOnly)
+        }
+        queue.async { [self] in
             guard stream === self.stream else { return }
+            self.broadMotion = broad && self.wired && self.lastWasVideo && arrived - self.lastCapture < 0.035
             self.latest = image
             (self.dirty, self.dirtySince, self.lastCapture) = (true, arrived, arrived)
             self.refinements = 0
+            if self.wired && self.patching {
+                // Debounce the final capture instead of waiting for the 250 ms fallback timer.
+                self.queue.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                    guard let self, self.lastCapture == arrived else { return }
+                    self.refine()
+                }
+            }
             self.pump()
         }
     }
@@ -779,9 +816,11 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
     /// Patches may use more than video does, because they save the encoder's time, but not without end:
     /// what is left over goes as video. The most at once is a fortieth of a second of it, 100 KB on Wi-Fi.
     private func patchRoom() -> Double {
-        let rate = Double(bitrate) / 8 * (wired ? 4 : 2)
+        let rate = Double(bitrate) / 8 * (wired ? 7 : 2)
         let now = CACurrentMediaTime()
-        credit = min(rate / 40, credit + rate * (now - creditTime))
+        // Allow sustained scrolling over Ethernet without growing the largest burst.
+        let burst = wired ? min(500_000, rate / 40) : rate / 40
+        credit = min(burst, credit + rate * (now - creditTime))
         creditTime = now
         return credit
     }
@@ -803,7 +842,8 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
     private func pump() {
         guard connected, dirty, inFlight.count < maxInFlight, let image = latest, let encoder = encoder else { return }
         let began = CACurrentMediaTime()
-        if patching, !needsKeyframe {
+        if patching, !needsKeyframe, !broadMotion {
+            lastWasVideo = false
             switch patches.changes(in: image, limit: Int(max(0, patchRoom()))) {
             case .nothing:
                 dirty = false
@@ -819,6 +859,7 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
             }
         }
         dirty = false
+        lastWasVideo = true
         patches.sentAsVideo(image)
         encoding += 1
         sequence &+= 1
@@ -906,7 +947,7 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
     /// A still screen produces no frames. Meanwhile replace what went as video with the exact pixels, a piece at a
     /// time so that the next change does not wait. Without patches, resend the picture a few times: text sharpens.
     private func refine() {
-        guard connected, latest != nil, inFlight.isEmpty, !dirty, CACurrentMediaTime() - lastCapture > 0.2 else { return }
+        guard connected, latest != nil, inFlight.isEmpty, !dirty, CACurrentMediaTime() - lastCapture > (wired && patching ? 0.045 : 0.2) else { return }
         if patching {
             let room = patchRoom()
             guard room > 0, let patch = patches.refinement(limit: Int(room)) else { return }

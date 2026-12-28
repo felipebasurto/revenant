@@ -25,8 +25,8 @@ bundle() {  # name, bundle id, executable, extra plist keys
 <key>CFBundleIdentifier</key><string>$2</string>
 <key>CFBundleExecutable</key><string>$3</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.0</string>
-<key>CFBundleVersion</key><string>3</string>
+<key>CFBundleShortVersionString</key><string>1.1</string>
+<key>CFBundleVersion</key><string>4</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>NSHighResolutionCapable</key><true/>
 $4
@@ -40,12 +40,12 @@ bundle "Revenant Receptor" local.imacpantalla.receiver pantalla "<key>LSMinimumS
 cp Receiver.swift build/main.swift   # top-level code must live in main.swift
 for part in blocks sound; do xcrun clang -O3 -c -target x86_64-apple-macos10.15 $part.c -o build/$part.o; done
 xcrun swiftc -O -swift-version 5 -target x86_64-apple-macos10.15 -import-objc-header Receiver.h \
-  Link.swift Patch.swift Jobs.swift SoundDevice.swift SoundPlayer.swift build/main.swift build/blocks.o build/sound.o -o "$receiver/Contents/MacOS/pantalla"
+  Link.swift Patch.swift SoundDevice.swift SoundPlayer.swift build/main.swift build/blocks.o build/sound.o -o "$receiver/Contents/MacOS/pantalla"
 
 # The sender runs on Apple silicon and Intel alike.
 bundle "Revenant" local.imacpantalla.sender Revenant "<key>LSUIElement</key><true/>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
-<key>NSBonjourServices</key><array><string>_revenant._tcp</string><string>_revenant-job._tcp</string></array>
+<key>NSBonjourServices</key><array><string>_revenant._tcp</string></array>
 <key>NSLocalNetworkUsageDescription</key><string>Para encontrar tu Mac antiguo y enviarle la pantalla.</string>
 <key>NSAudioCaptureUsageDescription</key><string>Para que el sonido salga por los altavoces de tu Mac antiguo.</string>"
 cp brand/menubar.svg "build/Revenant.app/Contents/Resources/"
@@ -53,7 +53,7 @@ cp App.swift build/main.swift
 for arch in arm64 x86_64; do
   xcrun clang -O3 -c -target $arch-apple-macos14.0 blocks.c -o build/blocks.o
   xcrun swiftc -O -swift-version 5 -target $arch-apple-macos14.0 -import-objc-header VirtualDisplay.h \
-    Link.swift Patch.swift SoundDevice.swift SoundCapture.swift Sender.swift SendJobs.swift build/main.swift build/blocks.o -o build/sender-$arch
+    Link.swift Patch.swift SoundDevice.swift SoundCapture.swift Sender.swift Updates.swift build/main.swift build/blocks.o -o build/sender-$arch
 done
 lipo -create build/sender-arm64 build/sender-x86_64 -output "build/Revenant.app/Contents/MacOS/Revenant"
 # Kept under this name: the MacBook's AirDrop service looks for it.

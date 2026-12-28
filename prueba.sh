@@ -13,11 +13,15 @@ printf '#import "%s"\n' $PWD/VirtualDisplay.h $PWD/sound.h > $work/test.h
 mkdir $work/receiver $work/test
 cp Receiver.swift $work/receiver/main.swift
 cp prueba.swift $work/test/main.swift
-xcrun swiftc $flags -import-objc-header Receiver.h Link.swift Patch.swift Jobs.swift SoundDevice.swift SoundPlayer.swift \
+xcrun swiftc $flags -import-objc-header Receiver.h Link.swift Patch.swift SoundDevice.swift SoundPlayer.swift \
   $work/receiver/main.swift $work/blocks.o $work/sound.o -o $work/pantalla &
 xcrun swiftc $flags -import-objc-header $work/test.h Link.swift Patch.swift SoundDevice.swift SoundCapture.swift Sender.swift \
   $work/test/main.swift $work/blocks.o $work/sound.o -o $work/prueba
 wait $!
+if [[ ${1:-} == --cable ]]; then
+  "$work/prueba" --cable
+  exit 0
+fi
 $work/prueba bloques
 $work/pantalla --prueba 2> $work/receiver.log &
 receiver=$!
