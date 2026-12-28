@@ -4,11 +4,13 @@
 
 Extend your desktop onto an Intel Mac or mirror your screen. Connect the Macs directly with an Ethernet cable or use the same Wi-Fi network. You can play sound through the iMac, too.
 
-**[Download both apps for macOS](https://github.com/felipebasurto/revenant/releases/download/v1.1/Revenant-1.1.zip)**  ·  **[Guía ilustrada en español (PDF)](docs/Guia-Revenant.pdf)**  ·  [Release notes](https://github.com/felipebasurto/revenant/releases/tag/v1.1)
+**[Download both apps for macOS](https://github.com/felipebasurto/revenant/releases/download/v1.2/Revenant-1.2.zip)**  ·  **[Guía ilustrada en español (PDF)](docs/Guia-Revenant.pdf)**  ·  [Release notes](https://github.com/felipebasurto/revenant/releases/tag/v1.2)
 
 <img src="docs/ajustes.png" align="right" width="320" alt="Revenant connected by cable, with the iMac to the right of the MacBook">
 
 ### ¿Qué abro en cada Mac?
+
+Cada Mac usa el primer idioma compatible de tu lista de preferencias de macOS. Puedes usar uno en español y otro en inglés.
 
 **Mac nuevo** — abre **Revenant**. Envía la invitación por AirDrop o guárdala en una memoria USB privada.
 
@@ -20,7 +22,7 @@ Pulsa **Esc** en el iMac para recuperarlo. Para volver a conectarlo, pulsa **Rea
 
 <br clear="right">
 
-[Descarga la guía de ocho páginas](https://github.com/felipebasurto/revenant/releases/download/v1.1/Guia-Revenant.pdf) para seguir cada paso con dibujos y capturas. No necesitas usar Terminal.
+[Descarga la guía de ocho páginas](https://github.com/felipebasurto/revenant/releases/download/v1.2/Guia-Revenant.pdf) para seguir cada paso con dibujos y capturas. No necesitas usar Terminal.
 
 ## Which app goes where?
 
@@ -29,45 +31,49 @@ Pulsa **Esc** en el iMac para recuperarlo. Para volver a conectarlo, pulsa **Rea
 | The Mac you work on | **Revenant** | Apple silicon or Intel, macOS 14 Sonoma or later. Sound needs 14.2 or later. |
 | The Mac you use as a display | **Revenant Receptor** | Intel Mac, macOS 10.15 Catalina or later |
 
-The interface is in Spanish. The instructions below use the exact button labels. To check a Mac's hardware and software, choose **About This Mac** from the Apple menu.
+Each app follows the language preferences on its own Mac. The first supported language wins, with English as the fallback. To change it for just one app, choose English or Spanish for that app in **System Settings → General → Language & Region → Applications**, then reopen it. The receiver is named **Revenant Receptor** and the invitation is **Enlazar.revenant** in both languages.
+
+To check a Mac's hardware and software, choose **About This Mac** from the Apple menu.
 
 ## Set up with Finder
 
 1. **On both Macs**, sign in. Connect a network cable between them, using a USB Ethernet adapter if needed, or join the same Wi-Fi network. Revenant prefers the cable and can switch back to Wi-Fi if you unplug it.
-2. **On the new Mac**, download and unzip [Revenant-1.1.zip](https://github.com/felipebasurto/revenant/releases/download/v1.1/Revenant-1.1.zip). Copy **Revenant** into Applications. Pass the ZIP to the iMac using AirDrop or a private USB drive. You can ignore the **Avanzado** folder.
+2. **On the new Mac**, download and unzip [Revenant-1.2.zip](https://github.com/felipebasurto/revenant/releases/download/v1.2/Revenant-1.2.zip). Copy **Revenant** into Applications. Pass the ZIP to the iMac using AirDrop or a private USB drive. You can ignore the **Avanzado** folder.
 3. **On the iMac**, unzip the archive, drag **Revenant Receptor** into Applications and open it. Leave the file picker open while you create the invitation.
-4. **On the new Mac**, open **Revenant**. Click **Enviar por AirDrop…** and select your iMac, or **Guardar en USB…** and choose a folder on your USB drive. If already paired, skip this and the next step.
-5. **On the iMac**, select **Enlazar.revenant** from Downloads or the USB drive. Click **Enlazar**, then **Continuar**. Delete all copies of the invitation. Keep the receiver running.
-6. **On the new Mac**, allow screen recording and local network access when prompted. If macOS asks you to quit and reopen the app, do so. Allow incoming connections on the iMac if prompted. Look for **Conectado por cable** or **Conectado por Wi-Fi**.
+4. **On the new Mac**, open **Revenant**. Click **Send via AirDrop…** and select your iMac, or **Save to USB…** and choose a folder on your USB drive. If already paired, skip this and the next step.
+5. **On the iMac**, select **Enlazar.revenant** from Downloads or the USB drive. Click **Pair**, then **Continue**. Delete all copies of the invitation. Keep the receiver running.
+6. **On the new Mac**, allow screen recording and local network access when prompted. If macOS asks you to quit and reopen the app, do so. Allow incoming connections on the iMac if prompted. Look for **Connected via Ethernet** or **Connected via Wi-Fi**.
 
 > **Keep the invitation private.** It contains the reusable secret that grants access to the connection. Only accept an invitation you created. Never email it, upload it to a shared folder or include it in a bug report.
 
 ## Use it every day
 
+<img src="docs/settings.png" width="460" alt="Example settings in English with Extend Display selected and the iMac on the right">
+
 | I want to… | What to do |
 | --- | --- |
-| See the same screen on both Macs | Select **La misma imagen**. |
-| Move a window to the iMac | Select **Pantalla extra**. Choose **Izquierda** (left), **Arriba** (above) or **Derecha** (right). Drag the window by its title bar past that edge. **Auto** keeps the arrangement set in macOS. |
-| Read larger text | Open **Más opciones → Tamaño del texto**. Choose **Grande** or **Muy grande**. |
-| Use the iMac speakers | Turn on **Sonido en el otro Mac**. Sound stays on the new Mac during calls or when another output such as headphones is selected. |
-| Use the iMac on its own | Press **Esc** on its keyboard or **Pausar** on the new Mac. Click **Reanudar** to reconnect. |
-| Find the window after closing it | Click the monitor icon in the new Mac's menu bar, then **Abrir Revenant…**. |
-| Connect after a restart | Open the receiver on the iMac, then Revenant on the new Mac. You can add the receiver to Login Items and select **Más opciones → Abrir al iniciar sesión** on the new Mac. |
+| See the same screen on both Macs | Select **Mirror Screen**. |
+| Move a window to the iMac | Select **Extend Display**. Choose **Left**, **Above** or **Right**. Drag the window by its title bar past that edge. **Auto** keeps the arrangement set in macOS. |
+| Read larger text | Open **More Options → Text Size**. Choose **Large** or **Extra Large**. |
+| Use the iMac speakers | Turn on **Play Sound on the Other Mac**. Sound stays on the new Mac during calls or when another output such as headphones is selected. |
+| Use the iMac on its own | Press **Esc** on its keyboard or **Pause** on the new Mac. Click **Resume** to reconnect. |
+| Find the window after closing it | Click the monitor icon in the new Mac's menu bar, then **Open Revenant…**. |
+| Connect after a restart | Open the receiver on the iMac, then Revenant on the new Mac. You can add the receiver to Login Items and select **More Options → Open at Login** on the new Mac. |
 
 ## Updates
 
-Choose **Buscar actualizaciones…** from the menu bar or **Más opciones**. Revenant checks GitHub's latest published release only when you ask. If a newer version is available, **Ver descarga en GitHub** opens the download page in your browser. Installation is manual.
+Choose **Check for Updates…** from the menu bar or **More Options**. Revenant checks GitHub's latest published release only when you ask. If a newer version is available, **View Download on GitHub** opens the download page in your browser. Installation is manual.
 
-**Coming from 1.0?** [Download the ZIP](https://github.com/felipebasurto/revenant/releases/download/v1.1/Revenant-1.1.zip) directly. Pause the display, quit the apps, and replace each with the matching app in Applications. Reopen the receiver first. Keep your existing key. The video compression and transcription tools have been removed. If you installed a system-wide receiver in 1.0, use the [login-screen update steps](docs/advanced.md#update-an-existing-login-screen-installation).
+**Upgrading from 1.0 or 1.1?** [Download the ZIP](https://github.com/felipebasurto/revenant/releases/download/v1.2/Revenant-1.2.zip) directly. Pause the display, quit the apps, and replace each with the matching app in Applications. Reopen the receiver first. Keep your existing key. Version 1.1 removed the video compression and transcription tools. If you installed a system-wide receiver in 1.0, use the [login-screen update steps](docs/advanced.md#update-an-existing-login-screen-installation).
 
 ## If something goes wrong
 
 | What you see | What to try |
 | --- | --- |
-| **Buscando tu otro Mac…** | Make sure the receiver is open. Check both ends of the Ethernet cable or use the same Wi-Fi network. Allow local network access. Select **Buscar automáticamente** if you previously entered an address. |
-| **Permite mostrar la pantalla** | Click **Abrir Ajustes**. Enable Revenant under Privacy & Security → Screen Recording or Screen & System Audio Recording. Reopen the app if prompted. |
-| Just wallpaper on the iMac | The extra desktop is ready. Drag a window across, or select **La misma imagen**. |
-| Missing invitation | On the new Mac, choose **Más opciones → Enlazar otro Mac**. Keep the new copy private. The receiver won't overwrite an existing key. |
+| **Looking for your other Mac…** | Make sure the receiver is open. Check both ends of the Ethernet cable or use the same Wi-Fi network. Allow local network access. Select **Find Automatically** if you previously entered an address. |
+| **Allow screen recording** | Click **Open Settings**. Enable Revenant under Privacy & Security → Screen Recording or Screen & System Audio Recording. Reopen the app if prompted. |
+| Just wallpaper on the iMac | The extra desktop is ready. Drag a window across, or select **Mirror Screen**. |
+| Missing invitation | On the new Mac, choose **More Options → Pair Another Mac**. Keep the new copy private. The receiver won't overwrite an existing key. |
 | The receiver won't start | Check that another copy isn't running. Its log is in `~/Library/Logs/imac-pantalla.log`. |
 
 [Report a problem](https://github.com/felipebasurto/revenant/issues) with both Mac models, macOS versions, connection type and the step where it stopped working. Leave out personal information and keys.
@@ -95,8 +101,9 @@ cd revenant
 
 The two apps are in `build/`. For a normal installation, use the signed ZIP above. See [advanced setup](docs/advanced.md) for running the receiver at the login screen.
 
+- `./tests/localization.sh` checks the language preferences, strings and permission messages of both built apps.
 - `./prueba.sh` checks image blocks and sound and exercises a local display connection with the existing pairing key.
-- `./prueba.sh --cable` scrolls a repeatable text sample at three sizes on an already-connected extended display. Confirm **Conectado por cable** first. Compare the steady portion of each run, excluding opening and closing the window. Acknowledgements exclude the panel's physical refresh.
+- `./prueba.sh --cable` scrolls a repeatable text sample at three sizes on an already-connected extended display. Confirm **Connected via Ethernet** first. Compare the steady portion of each run, excluding opening and closing the window. Acknowledgements exclude the panel's physical refresh.
 - `swiftc Updates.swift tests/UpdatesTest.swift -o /tmp/revenant-updates && /tmp/revenant-updates` tests version comparison offline. Add `--live` to the executable to check the public GitHub endpoint.
 - `uv run --with reportlab docs/guia.py` regenerates the illustrated guide on macOS. `./release.sh --asc` builds the ZIP with Developer ID signing and Apple notarization using configured ASC credentials.
 

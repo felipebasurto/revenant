@@ -14,7 +14,7 @@ for face, fn in [('A','Arial'),('B','Arial Bold')]:
 pdfmetrics.registerFontFamily('A', normal='A', bold='B')
 W,H = A4
 c = canvas.Canvas(str(root/'Guia-Revenant.pdf'), pagesize=A4, invariant=True)
-c.setTitle('Revenant 1.1 • Tu iMac como segunda pantalla')
+c.setTitle('Revenant 1.2 • Tu iMac como segunda pantalla')
 c.setAuthor('Revenant')
 ink, muted, purple, green = '#18172A','#46465E','#5739BA','#00675B'
 lilac, mint, pale = '#F0ECFF','#DDF7F0','#F4F5F9'
@@ -47,7 +47,7 @@ def head(n,who,title,desc,color=purple):
     text(40,107,title,28,True)
     para(40,123,515,desc,15,muted,190)
     line(40,800,555,800,'#D6D7E1',1)
-    text(40,822,'Revenant 1.1    /    Guía de instalación y uso',11,False,muted)
+    text(40,822,'Revenant 1.2    /    Guía de instalación y uso',11,False,muted)
     text(520,822,f'{n} / 8',12,True)
 def step(n,y,title,body,end,col=None):
     col=col or accent
@@ -101,13 +101,13 @@ end()
 
 head(2,'Mac nuevo','Descarga las dos aplicaciones','Solo necesitas descargar un archivo. Si prefieres usar una memoria USB, déjala conectada al Mac nuevo hasta terminar la página 3.')
 box(40,183,515,58,purple)
-text(297,219,'Descargar Revenant-1.1.zip',18,True,'#FFFFFF',True)
-c.linkURL(urls+'/download/v1.1/Revenant-1.1.zip',(40,H-241,555,H-183),relative=0)
-para(40,249,515,'En papel, visita <b>github.com/felipebasurto/revenant/releases</b> y busca el ZIP de la versión 1.1 en <b>Assets</b>.',13,muted)
-step(1,308,'Abre el ZIP','Pulsa el botón de arriba. Abre <b>Descargas</b> en Finder y haz doble clic en <b>Revenant-1.1.zip</b>. Si ya ves la carpeta Revenant-1.1, ábrela.',403)
+text(297,219,'Descargar Revenant-1.2.zip',18,True,'#FFFFFF',True)
+c.linkURL(urls+'/download/v1.2/Revenant-1.2.zip',(40,H-241,555,H-183),relative=0)
+para(40,249,515,'En papel, visita <b>github.com/felipebasurto/revenant/releases</b> y busca el ZIP de la versión 1.2 en <b>Assets</b>.',13,muted)
+step(1,308,'Abre el ZIP','Pulsa el botón de arriba. Abre <b>Descargas</b> en Finder y haz doble clic en <b>Revenant-1.2.zip</b>. Si ya ves la carpeta Revenant-1.2, ábrela.',403)
 box(40,411,515,117,pale)
 file(100,429);arrow(163,457,245);file(284,429);arrow(366,457,423);folder(448,429)
-for x,s in [(122,'Revenant-1.1.zip'),(306,'Revenant.app'),(487,'Aplicaciones')]:text(x,511,s,13,True,ink,True)
+for x,s in [(122,'Revenant-1.2.zip'),(306,'Revenant.app'),(487,'Aplicaciones')]:text(x,511,s,13,True,ink,True)
 step(2,546,'Instala Revenant en este Mac','Arrastra <b>Revenant</b> a <b>Aplicaciones</b> en la barra lateral de Finder. Abre Aplicaciones y haz doble clic en Revenant. Si macOS pide confirmación, elige <b>Abrir</b>.',657)
 step(3,668,'Prepara la copia para el iMac','Copia el <b>ZIP completo</b> en la memoria USB. Si prefieres AirDrop, en Finder haz clic derecho en el ZIP, elige <b>Compartir</b> y después <b>AirDrop</b>. Selecciona tu iMac y acepta allí la transferencia.',790)
 end()

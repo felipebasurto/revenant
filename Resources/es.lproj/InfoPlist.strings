@@ -1,0 +1,2 @@
+"NSLocalNetworkUsageDescription" = "Revenant usa la red local para encontrar tu otro Mac y enviarle la pantalla.";
+"NSAudioCaptureUsageDescription" = "Revenant captura el sonido para reproducirlo por los altavoces del otro Mac.";

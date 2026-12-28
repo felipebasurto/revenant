@@ -13,9 +13,9 @@ printf '#import "%s"\n' $PWD/VirtualDisplay.h $PWD/sound.h > $work/test.h
 mkdir $work/receiver $work/test
 cp Receiver.swift $work/receiver/main.swift
 cp prueba.swift $work/test/main.swift
-xcrun swiftc $flags -import-objc-header Receiver.h Link.swift Patch.swift SoundDevice.swift SoundPlayer.swift \
+xcrun swiftc $flags -import-objc-header Receiver.h Localization.swift Link.swift Patch.swift SoundDevice.swift SoundPlayer.swift \
   $work/receiver/main.swift $work/blocks.o $work/sound.o -o $work/pantalla &
-xcrun swiftc $flags -import-objc-header $work/test.h Link.swift Patch.swift SoundDevice.swift SoundCapture.swift Sender.swift \
+xcrun swiftc $flags -import-objc-header $work/test.h Localization.swift Link.swift Patch.swift SoundDevice.swift SoundCapture.swift Sender.swift \
   $work/test/main.swift $work/blocks.o $work/sound.o -o $work/prueba
 wait $!
 if [[ ${1:-} == --cable ]]; then

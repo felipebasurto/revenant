@@ -57,10 +57,10 @@ final class Receiver: NSObject, NSApplicationDelegate {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.title = "Revenant"
         let menu = NSMenu()
-        menu.addItem(NSMenuItem(title: "Listo para recibir la pantalla", action: nil, keyEquivalent: ""))
-        menu.addItem(NSMenuItem(title: "Abre Revenant en el otro Mac", action: nil, keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: L("receiver.ready"), action: nil, keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: L("receiver.open"), action: nil, keyEquivalent: ""))
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Salir de Revenant Receptor", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: L("receiver.quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         item.menu = menu
         statusItem = item
     }
@@ -489,9 +489,9 @@ final class Receiver: NSObject, NSApplicationDelegate {
 func acceptInvitation() -> Bool {
     NSApp.activate(ignoringOtherApps: true)
     let panel = NSOpenPanel()
-    panel.title = "Enlazar este Mac"
-    panel.message = "En el Mac nuevo, abre Revenant y envía la invitación. Elige aquí el archivo Enlazar.revenant que has recibido de tu propio Mac."
-    panel.prompt = "Enlazar"
+    panel.title = L("receiver.pairTitle")
+    panel.message = L("receiver.pairHint")
+    panel.prompt = L("receiver.pair")
     panel.allowedFileTypes = ["revenant"]
     panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
     while panel.runModal() == .OK, let url = panel.url {
@@ -499,15 +499,15 @@ func acceptInvitation() -> Bool {
             let key = try Pairing.read(url)
             try Pairing.save(key, to: Pairing.personal)
             let done = NSAlert()
-            done.messageText = "Este Mac está listo"
-            done.informativeText = "Deja Revenant abierto en los dos Macs. Para volver a usar este Mac, pulsa Esc. Borra las copias de la invitación, porque dan acceso a la conexión."
-            done.addButton(withTitle: "Continuar")
+            done.messageText = L("receiver.paired")
+            done.informativeText = L("receiver.pairedHint")
+            done.addButton(withTitle: L("receiver.continue"))
             done.runModal()
             return true
         } catch {
             let alert = NSAlert()
-            alert.messageText = "No se pudo guardar la invitación"
-            alert.informativeText = "Elige el archivo .revenant del Mac nuevo. Si ya hay una clave en este Mac, se conservará."
+            alert.messageText = L("receiver.failed")
+            alert.informativeText = L("receiver.failedHint")
             alert.runModal()
         }
     }

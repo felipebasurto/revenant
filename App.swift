@@ -13,7 +13,7 @@ final class Model: NSObject, ObservableObject, NSSharingServiceDelegate {
     private var temporaryInvitation: URL?
 
     @Published private(set) var checking = false
-    var updateLabel: String { checking ? "Buscando actualizaciones…" : "Buscar actualizaciones…" }
+    var updateLabel: String { checking ? L("updates.checking") : L("updates.check") }
     var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
 
     func checkUpdates() {
@@ -24,20 +24,20 @@ final class Model: NSObject, ObservableObject, NSSharingServiceDelegate {
             var offerDownload = true
             do {
                 if let latest = try await Updates.check(current: version) {
-                    alert.messageText = "Revenant \(latest) está disponible"
-                    alert.informativeText = "Tienes la versión \(version). Descarga el ZIP de GitHub y actualiza las dos apps. Tus Macs seguirán enlazados."
+                    alert.messageText = L("updates.available", latest)
+                    alert.informativeText = L("updates.install", version)
                 } else {
-                    alert.messageText = "Revenant está al día"
-                    alert.informativeText = "Tienes la versión \(version)."
+                    alert.messageText = L("updates.current")
+                    alert.informativeText = L("updates.version", version)
                     offerDownload = false
                 }
             } catch {
-                alert.messageText = "No se pudo consultar GitHub"
-                alert.informativeText = "Comprueba la conexión a internet o abre la página de descargas para consultar la versión. Tienes Revenant \(version)."
+                alert.messageText = L("updates.failed")
+                alert.informativeText = L("updates.retry", version)
             }
             checking = false
-            if offerDownload { alert.addButton(withTitle: "Ver descarga en GitHub") }
-            alert.addButton(withTitle: offerDownload ? "Cerrar" : "Aceptar")
+            if offerDownload { alert.addButton(withTitle: L("updates.download")) }
+            alert.addButton(withTitle: offerDownload ? L("close") : L("ok"))
             NSApp.activate(ignoringOtherApps: true)
             if alert.runModal() == .alertFirstButtonReturn && offerDownload { NSWorkspace.shared.open(Updates.releases) }
         }
@@ -59,8 +59,8 @@ final class Model: NSObject, ObservableObject, NSSharingServiceDelegate {
             let panel = NSOpenPanel()
             panel.canChooseDirectories = true
             panel.canChooseFiles = false
-            panel.message = "Elige una memoria USB privada. La invitación permite conectarse a tu Mac. No la guardes en una carpeta compartida."
-            panel.prompt = "Guardar invitación"
+            panel.message = L("pair.usbHint")
+            panel.prompt = L("pair.save")
             guard panel.runModal() == .OK, let url = panel.url else { return }
             folder = url
         }
@@ -81,12 +81,12 @@ final class Model: NSObject, ObservableObject, NSSharingServiceDelegate {
             }
         } catch {
             if airDrop { try? FileManager.default.removeItem(at: folder) }
-            invitationNote = "No se pudo crear Enlazar.revenant. Elige otra carpeta vacía en tu memoria USB."
+            invitationNote = L("pair.failed")
         }
     }
 
     private func invitationReady() {
-        invitationNote = "Abre Revenant Receptor en el otro Mac y elige Enlazar.revenant. Después, borra la invitación de Descargas o del USB."
+        invitationNote = L("pair.ready")
         needsInvitation = false
         startIfReady()
     }
@@ -103,7 +103,7 @@ final class Model: NSObject, ObservableObject, NSSharingServiceDelegate {
     private func endShare(success: Bool) {
         clearInvitation()
         if success { invitationReady() }
-        else { invitationNote = "No se envió la invitación. Vuelve a probar o usa una memoria USB." }
+        else { invitationNote = L("pair.unsent") }
     }
 
     func sharingService(_ sharingService: NSSharingService, didShareItems items: [Any]) { endShare(success: true) }
@@ -115,12 +115,12 @@ final class Model: NSObject, ObservableObject, NSSharingServiceDelegate {
         guard let main = NSScreen.screens.first?.frame,
               let extra = NSScreen.screens.first(where: { $0.localizedName == "Revenant" })?.frame else { return nil }
         if extra.minY < main.maxY && extra.maxY > main.minY {
-            if extra.minX == main.maxX { return "derecho" }
-            if extra.maxX == main.minX { return "izquierdo" }
+            if extra.minX == main.maxX { return L("edge.right") }
+            if extra.maxX == main.minX { return L("edge.left") }
         }
         if extra.minX < main.maxX && extra.maxX > main.minX {
-            if extra.minY == main.maxY { return "superior" }
-            if extra.maxY == main.minY { return "inferior" }
+            if extra.minY == main.maxY { return L("edge.top") }
+            if extra.maxY == main.minY { return L("edge.bottom") }
         }
         return nil
     }
@@ -128,23 +128,23 @@ final class Model: NSObject, ObservableObject, NSSharingServiceDelegate {
     var guidance: String {
         switch state {
         case .connected:
-            if mirror { return "Lo que abras aquí se verá también en el otro Mac." }
+            if mirror { return L("guide.mirror") }
             let edge: String
             switch side {
-            case .left: edge = "izquierdo"
-            case .right: edge = "derecho"
-            case .above: edge = "superior"
+            case .left: edge = L("edge.left")
+            case .right: edge = L("edge.right")
+            case .above: edge = L("edge.top")
             case .asIs:
-                guard let actual = automaticEdge else { return "Elige dónde está el otro Mac para mover ventanas hacia él." }
+                guard let actual = automaticEdge else { return L("guide.choose") }
                 edge = actual
             }
-            return "Arrastra una ventana por el borde \(edge) de esta pantalla."
-        case .paused: return "El otro Mac vuelve a funcionar por su cuenta."
-        case .permission: return "Activa Revenant en Grabación de pantalla. Si macOS lo solicita, cierra y vuelve a abrir la app."
-        case .problem: return "Vuelve a intentarlo. Si continúa, prueba a duplicar la pantalla."
+            return L("guide.drag", edge)
+        case .paused: return L("guide.paused")
+        case .permission: return L("guide.permission")
+        case .problem: return L("guide.problem")
         case .searching:
-            if !Preferences.host.isEmpty { return "Has indicado una dirección. Prueba a buscar el Mac automáticamente." }
-            return "Abre Revenant Receptor en el otro Mac. Conecta los dos con un cable de red o usa la misma Wi-Fi."
+            if !Preferences.host.isEmpty { return L("guide.address") }
+            return L("guide.search")
         }
     }
 
@@ -195,11 +195,11 @@ final class Model: NSObject, ObservableObject, NSSharingServiceDelegate {
     }
 
     var statusText: String {
-        if needsInvitation { return "Enlaza tus dos Macs" }
+        if needsInvitation { return L("pair.title") }
         switch state {
-        case .searching: return "Buscando tu otro Mac…"
-        case .connected: return cable ? "Conectado por cable" : "Conectado por Wi-Fi"
-        case .permission: return "Permite mostrar la pantalla"
+        case .searching: return L("status.search")
+        case .connected: return cable ? L("status.ethernet") : L("status.wifi")
+        case .permission: return L("status.permission")
         case .paused(let why): return why
         case .problem(let what): return what
         }
@@ -219,7 +219,7 @@ final class Model: NSObject, ObservableObject, NSSharingServiceDelegate {
             loginError = nil
         } catch {
             log("login item: \(error)")
-            loginError = "macOS no lo ha permitido. Míralo en Ajustes del Sistema → General → Ítems de inicio."
+            loginError = L("login.failed")
         }
         atLogin = SMAppService.mainApp.status == .enabled
     }
@@ -249,7 +249,7 @@ private struct DisplayChoice: View {
                     computer(portable: true, green: false)
                     computer(portable: false, green: !mirror)
                 }.accessibilityHidden(true)
-                Text(mirror ? "La misma imagen" : "Pantalla extra")
+                Text(mirror ? L("display.mirror") : L("display.extend"))
                     .font(.system(size: 16, weight: .medium))
             }
             .frame(maxWidth: .infinity, minHeight: 116)
@@ -269,7 +269,7 @@ private struct DisplayChoice: View {
         }
         .buttonStyle(PressStyle())
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityHint(mirror ? "Muestra lo mismo en las dos pantallas." : "Amplía el escritorio al otro Mac.")
+        .accessibilityHint(mirror ? L("display.mirrorHint") : L("display.extendHint"))
         .animation(reduceMotion || NSApp.currentEvent?.type == .keyDown ? nil : .easeOut(duration: 0.15), value: selected)
     }
 
@@ -318,11 +318,11 @@ struct SettingsView: View {
 
     private var invitation: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Solo tu otro Mac debe recibir este archivo. Quien lo tenga podrá conectarse.").fixedSize(horizontal: false, vertical: true)
+            Text(L("pair.private")).fixedSize(horizontal: false, vertical: true)
             HStack {
-                Button("Enviar por AirDrop…") { model.invite(airDrop: true) }
+                Button(L("pair.airdrop")) { model.invite(airDrop: true) }
                     .buttonStyle(.borderedProminent)
-                Button("Guardar en USB…") { model.invite(airDrop: false) }
+                Button(L("pair.usb")) { model.invite(airDrop: false) }
             }
             .controlSize(.large)
         }
@@ -347,76 +347,76 @@ struct SettingsView: View {
                 }
                 Spacer(minLength: 0)
                 if model.state == .permission {
-                    Button("Abrir Ajustes") {
+                    Button(L("settings.open")) {
                         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
                             NSWorkspace.shared.open(url)
                         }
                     }.buttonStyle(.borderedProminent).controlSize(.large)
                 } else if case .problem = model.state {
-                    Button("Reintentar") { model.engine.targetChanged() }.controlSize(.large)
+                    Button(L("retry")) { model.engine.targetChanged() }.controlSize(.large)
                 } else if model.enabled {
                     Button { model.enabled = false } label: {
-                        Label("Pausar", systemImage: "pause.fill").labelStyle(.titleAndIcon)
-                    }.controlSize(.large).accessibilityLabel("Pausar pantalla")
+                        Label(L("pause"), systemImage: "pause.fill").labelStyle(.titleAndIcon)
+                    }.controlSize(.large).accessibilityLabel(L("display.pause"))
                 } else {
-                    Button("Reanudar") { model.enabled = true }.buttonStyle(.borderedProminent).controlSize(.large)
+                    Button(L("resume")) { model.enabled = true }.buttonStyle(.borderedProminent).controlSize(.large)
                 }
             }.padding(.vertical, 4)
             if model.state == .searching && (!Preferences.host.isEmpty || !model.receiver.isEmpty) {
-                Button("Buscar automáticamente") {
+                Button(L("find.auto")) {
                     model.host = ""
                     model.saveHost()
                     model.receiver = ""
                 }
             }
             if model.state == .searching {
-                DisclosureGroup("¿Es la primera vez que conectas estos Macs?") { invitation }
+                DisclosureGroup(L("pair.first")) { invitation }
             }
         }
     }
 
     private func latency(_ label: String, _ ms: Double) -> some View {
-        LabeledContent("Retraso de \(label.lowercased())", value: String(format: "%.0f ms", ms))
+        LabeledContent(label, value: String(format: "%.0f ms", ms))
     }
 
     private var options: some View {
         Section {
-            DisclosureGroup("Más opciones", isExpanded: $advanced) {
+            DisclosureGroup(L("options"), isExpanded: $advanced) {
                 LabeledContent("Revenant \(model.version)") {
                     Button(model.updateLabel, action: model.checkUpdates).disabled(model.checking)
                 }
-                Picker("Tamaño del texto", selection: $model.size) {
-                    Text("Normal").tag(PictureSize.sharp)
-                    Text("Grande").tag(PictureSize.medium)
-                    Text("Muy grande").tag(PictureSize.large)
+                Picker(L("size.title"), selection: $model.size) {
+                    Text(L("size.normal")).tag(PictureSize.sharp)
+                    Text(L("size.large")).tag(PictureSize.medium)
+                    Text(L("size.larger")).tag(PictureSize.large)
                 }
-                Toggle("Abrir al iniciar sesión", isOn: Binding(get: { model.atLogin }, set: model.setAtLogin))
+                Toggle(L("login"), isOn: Binding(get: { model.atLogin }, set: model.setAtLogin))
                 if let error = model.loginError { Text(error).foregroundStyle(.red) }
-                Picker("Conectar con", selection: $model.receiver) {
-                    Text("Automático").tag("")
+                Picker(L("target"), selection: $model.receiver) {
+                    Text(L("target.auto")).tag("")
                     ForEach(model.found, id: \.self) { Text($0).tag($0) }
                     if !model.receiver.isEmpty, !model.found.contains(model.receiver) {
-                        Text("\(model.receiver) (sin conexión)").tag(model.receiver)
+                        Text(L("target.offline", model.receiver)).tag(model.receiver)
                     }
                 }.disabled(!Preferences.host.isEmpty)
                 if model.typingHost {
-                    TextField("Dirección del otro Mac", text: $model.host)
+                    TextField(L("address.placeholder"), text: $model.host)
                         .focused($hostFocused).onAppear { hostFocused = true }.onSubmit(model.saveHost)
-                    Button("Guardar dirección") { model.saveHost() }
+                    Button(L("address.save")) { model.saveHost() }
                 } else {
-                    LabeledContent("Dirección") {
-                        Button(model.host.isEmpty ? "Automática" : model.host) { model.typingHost = true }
+                    LabeledContent(L("address")) {
+                        Button(model.host.isEmpty ? L("address.auto") : model.host) { model.typingHost = true }
                     }
                 }
                 if !Preferences.host.isEmpty {
-                    Button("Volver a la conexión automática") { model.host = ""; model.saveHost() }
+                    Button(L("address.reset")) { model.host = ""; model.saveHost() }
                 }
                 if model.state == .connected {
-                    if let image = model.stats.picture { latency("Imagen", image) }
-                    if let pointer = model.stats.pointer { latency("Ratón", pointer) }
-                    if let sound = model.stats.sound { latency("Sonido", sound) }
+                    if let image = model.stats.picture { latency(L("delay.picture"), image) }
+                    if let pointer = model.stats.pointer { latency(L("delay.pointer"), pointer) }
+                    if let sound = model.stats.sound { latency(L("delay.sound"), sound) }
                 }
-                DisclosureGroup("Enlazar otro Mac") { invitation }
+                DisclosureGroup(L("pair.another")) { invitation }
             }
         }
     }
@@ -427,14 +427,14 @@ struct SettingsView: View {
                 Section {
                     HStack(spacing: 12) {
                         Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 52, height: 52).accessibilityHidden(true)
-                        Text("Enlaza tus dos Macs").font(.title.weight(.semibold))
+                        Text(L("pair.title")).font(.title.weight(.semibold))
                     }
-                    Text("1. Abre Revenant Receptor en el Mac que usarás como pantalla.")
+                    Text(L("pair.step1"))
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("2. Envía la invitación al otro Mac.")
+                        Text(L("pair.step2"))
                         invitation
                     }
-                    Text("3. En el otro Mac, elige Enlazar.revenant. Después, borra la invitación.")
+                    Text(L("pair.step3"))
                 }
             } else {
                 connection
@@ -451,7 +451,7 @@ struct SettingsView: View {
                     if !model.mirror || model.state == .connected {
                         VStack(alignment: .leading, spacing: 8) {
                             if !model.mirror {
-                                Picker("El otro Mac está", selection: $model.side) {
+                                Picker(L("side.title"), selection: $model.side) {
                                     ForEach(Side.allCases, id: \.self) { Text($0.name).tag($0) }
                                 }.pickerStyle(.segmented).controlSize(.large)
                             }
@@ -461,12 +461,12 @@ struct SettingsView: View {
                         }.padding(.vertical, 4)
                     }
                     Toggle(isOn: $model.sound) {
-                        Text("Sonido en el otro Mac")
-                        Text(SoundCapture.supported ? "Durante las llamadas o con auriculares, el sonido se queda aquí." : "Necesitas macOS 14.2.")
+                        Text(L("sound"))
+                        Text(SoundCapture.supported ? L("sound.hint") : L("sound.requires"))
                     }.disabled(!SoundCapture.supported)
                 } footer: {
                     if model.state == .connected {
-                        Text("Pulsa **Esc** en el otro Mac para usarlo por separado.").font(.system(size: 14))
+                        Text("display.escape").font(.system(size: 14))
                     }
                 }
                 options
@@ -542,16 +542,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         menu.addItem(NSMenuItem(title: model.statusText, action: nil, keyEquivalent: ""))
-        menu.addItem(item(model.needsInvitation ? "Enlazar los Macs…" : "Abrir Revenant…", #selector(showSettings), ","))
+        menu.addItem(item(model.needsInvitation ? L("menu.pair") : L("menu.open"), #selector(showSettings), ","))
         let updates = item(model.updateLabel, #selector(checkUpdates))
         if model.checking { updates.action = nil }
         menu.addItem(updates)
         if model.needsInvitation {
-            menu.addItem(NSMenuItem(title: "Salir", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+            menu.addItem(NSMenuItem(title: L("quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
             return
         }
         menu.addItem(.separator())
-        let use = item(model.enabled ? "Pausar pantalla" : "Reanudar pantalla", #selector(toggle))
+        let use = item(model.enabled ? L("display.pause") : L("display.resume"), #selector(toggle))
         menu.addItem(use)
         let sides = NSMenu()
         for side in Side.allCases {
@@ -560,19 +560,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             choice.state = model.side == side ? .on : .off
             sides.addItem(choice)
         }
-        let parent = NSMenuItem(title: "El otro Mac está", action: nil, keyEquivalent: "")
+        let parent = NSMenuItem(title: L("side.title"), action: nil, keyEquivalent: "")
         parent.submenu = sides
         if !model.mirror { menu.addItem(parent) }
-        let copy = item("Duplicar pantalla", #selector(toggleMirror))
+        let copy = item(L("menu.mirror"), #selector(toggleMirror))
         copy.state = model.mirror ? .on : .off
         menu.addItem(copy)
         if SoundCapture.supported {
-            let sound = item("Sonido en el otro Mac", #selector(toggleSound))
+            let sound = item(L("sound"), #selector(toggleSound))
             sound.state = model.sound ? .on : .off
             menu.addItem(sound)
         }
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Salir", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: L("quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
 
     private func item(_ title: String, _ action: Selector, _ key: String = "") -> NSMenuItem {
@@ -611,12 +611,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     /// A menu bar app has no menu of its own, and without one ⌘C and ⌘V do nothing in text fields.
     private func installEditMenu() {
-        let edit = NSMenu(title: "Edición")
-        edit.addItem(withTitle: "Cortar", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        edit.addItem(withTitle: "Copiar", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "Pegar", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(withTitle: "Seleccionar todo", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
-        edit.addItem(withTitle: "Cerrar", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let edit = NSMenu(title: L("edit"))
+        edit.addItem(withTitle: L("cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: L("copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: L("paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: L("selectAll"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(withTitle: L("close"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         let holder = NSMenuItem()
         holder.submenu = edit
         NSApp.mainMenu = NSMenu()

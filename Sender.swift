@@ -24,13 +24,19 @@ enum PictureSize: String, CaseIterable {
         let base = (panel.width > 2560 ? 0.5 : 1) * (self == .sharp ? 1 : self == .medium ? 0.8 : 0.75)
         return (Int(panel.width * base) & ~1, Int(panel.height * base) & ~1)
     }
-    var name: String { self == .sharp ? "Nítida" : self == .medium ? "Intermedia" : "Letra grande" }
 }
 
 /// Where the iMac stands next to the MacBook; `asIs` leaves the macOS arrangement alone.
 enum Side: String, CaseIterable {
     case asIs, left, above, right
-    var name: String { ["asIs": "Auto", "left": "Izquierda", "above": "Arriba", "right": "Derecha"][rawValue]! }
+    var name: String {
+        switch self {
+        case .asIs: return L("side.auto")
+        case .left: return L("side.left")
+        case .above: return L("side.above")
+        case .right: return L("side.right")
+        }
+    }
 }
 
 enum Preferences {
@@ -198,7 +204,7 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
                 self.report(.searching)
                 self.connect()
             } else {
-                self.pause("En pausa")
+                self.pause(L("status.paused"))
             }
         }
     }
@@ -436,7 +442,7 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
             case .sound:
                 self.soundHeard(payload)
             case .bye:
-                self.pause("Has pulsado Esc en el iMac")
+                self.pause(L("status.escape"))
             default:
                 break
             }
@@ -636,7 +642,7 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
             settings.modes = [CGVirtualDisplayMode(width: UInt(picture.width), height: UInt(picture.height),
                                                    refreshRate: Double(framesPerSecond))]
             guard let created = CGVirtualDisplay(descriptor: descriptor), created.apply(settings) else {
-                return report(.problem("macOS no ha creado la pantalla extra"))
+                return report(.problem(L("status.virtualFailed")))
             }
             source = Source(id: created.displayID, virtual: created, width: picture.width, height: picture.height)
         }
@@ -707,7 +713,7 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
                 do {
                     try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: self.captureQueue)
                 } catch {
-                    self.report(.problem("No se pudo mostrar la pantalla"))
+                    self.report(.problem(L("status.captureFailed")))
                     return log("stream output: \(error)")
                 }
                 stream.startCapture { error in
@@ -717,7 +723,7 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
                             log("capture failed \(error)")
                             self.stream = nil
                             if self.connected {
-                                self.report(CGPreflightScreenCaptureAccess() ? .problem("No se pudo mostrar la pantalla") : .permission)
+                                self.report(CGPreflightScreenCaptureAccess() ? .problem(L("status.captureFailed")) : .permission)
                             }
                         } else {
                             log("capture started")
