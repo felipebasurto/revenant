@@ -14,7 +14,7 @@ for face, fn in [('A','Arial'),('B','Arial Bold')]:
 pdfmetrics.registerFontFamily('A', normal='A', bold='B')
 W,H = A4
 c = canvas.Canvas(str(root/'Guia-Revenant.pdf'), pagesize=A4, invariant=True)
-c.setTitle('Revenant 1.2 • Tu iMac como segunda pantalla')
+c.setTitle('Revenant 1.3 • Tu iMac como segunda pantalla')
 c.setAuthor('Revenant')
 ink, muted, purple, green = '#18172A','#46465E','#5739BA','#00675B'
 lilac, mint, pale = '#F0ECFF','#DDF7F0','#F4F5F9'
@@ -47,7 +47,7 @@ def head(n,who,title,desc,color=purple):
     text(40,107,title,28,True)
     para(40,123,515,desc,15,muted,190)
     line(40,800,555,800,'#D6D7E1',1)
-    text(40,822,'Revenant 1.2    /    Guía de instalación y uso',11,False,muted)
+    text(40,822,'Revenant 1.3    /    Guía de instalación y uso',11,False,muted)
     text(520,822,f'{n} / 8',12,True)
 def step(n,y,title,body,end,col=None):
     col=col or accent
@@ -94,20 +94,20 @@ box(40,188,249,230,lilac);box(305,188,250,230,mint)
 mac(164,202,True);mac(430,202)
 for x,name,app,col in [(164,'Mac nuevo','Revenant',purple),(430,'iMac','Revenant Receptor',green)]:
     text(x,371,name,19,True,col,True);text(x,396,app,15,True,ink,True)
-step(1,445,'Comprueba los dos equipos','En cada Mac, abre el menú de la manzana arriba a la izquierda y elige <b>Acerca de este Mac</b>. El nuevo necesita macOS 14 o posterior. El iMac debe ser Intel con macOS 10.15 Catalina o posterior.',584)
+step(1,445,'Comprueba los dos equipos','Abre el menú de la manzana y elige <b>Acerca de este Mac</b>. En un Mac Intel, necesitas Catalina (10.15) para enviar la imagen y Mojave (10.14.4) para recibirla, o versiones posteriores. Con chip de Apple, basta con Big Sur (11) o posterior en ambos casos.',584)
 step(2,586,'Elige cómo conectarlos','Une los dos Macs con un cable de red Ethernet. Si el portátil no tiene esa entrada, usa un adaptador USB a Ethernet. También puedes conectar ambos a la misma red Wi-Fi.',711)
-note(713,'<b>Para la primera vez</b>, prepara una memoria USB privada o usa AirDrop. Si ya usas Revenant 1.0, pasa directamente a la página 7.')
+note(713,'<b>Para la primera vez</b>, prepara una memoria USB privada o usa AirDrop. Si ya usas Revenant, pasa directamente a la página 7.')
 end()
 
 head(2,'Mac nuevo','Descarga las dos aplicaciones','Solo necesitas descargar un archivo. Si prefieres usar una memoria USB, déjala conectada al Mac nuevo hasta terminar la página 3.')
 box(40,183,515,58,purple)
-text(297,219,'Descargar Revenant-1.2.zip',18,True,'#FFFFFF',True)
-c.linkURL(urls+'/download/v1.2/Revenant-1.2.zip',(40,H-241,555,H-183),relative=0)
-para(40,249,515,'En papel, visita <b>github.com/felipebasurto/revenant/releases</b> y busca el ZIP de la versión 1.2 en <b>Assets</b>.',13,muted)
-step(1,308,'Abre el ZIP','Pulsa el botón de arriba. Abre <b>Descargas</b> en Finder y haz doble clic en <b>Revenant-1.2.zip</b>. Si ya ves la carpeta Revenant-1.2, ábrela.',403)
+text(297,219,'Ver las descargas de Revenant',18,True,'#FFFFFF',True)
+c.linkURL(urls,(40,H-241,555,H-183),relative=0)
+para(40,249,515,'En <b>github.com/felipebasurto/revenant/releases</b>, busca el ZIP de la versión 1.3 en <b>Assets</b>. Si ya lo tienes, sigue con el paso 1.',13,muted)
+step(1,308,'Abre el ZIP','Abre <b>Descargas</b> en Finder y haz doble clic en <b>Revenant-1.3.zip</b>. Si ya ves la carpeta Revenant-1.3, ábrela.',403)
 box(40,411,515,117,pale)
 file(100,429);arrow(163,457,245);file(284,429);arrow(366,457,423);folder(448,429)
-for x,s in [(122,'Revenant-1.2.zip'),(306,'Revenant.app'),(487,'Aplicaciones')]:text(x,511,s,13,True,ink,True)
+for x,s in [(122,'Revenant-1.3.zip'),(306,'Revenant.app'),(487,'Aplicaciones')]:text(x,511,s,13,True,ink,True)
 step(2,546,'Instala Revenant en este Mac','Arrastra <b>Revenant</b> a <b>Aplicaciones</b> en la barra lateral de Finder. Abre Aplicaciones y haz doble clic en Revenant. Si macOS pide confirmación, elige <b>Abrir</b>.',657)
 step(3,668,'Prepara la copia para el iMac','Copia el <b>ZIP completo</b> en la memoria USB. Si prefieres AirDrop, en Finder haz clic derecho en el ZIP, elige <b>Compartir</b> y después <b>AirDrop</b>. Selecciona tu iMac y acepta allí la transferencia.',790)
 end()
@@ -132,11 +132,11 @@ end()
 
 head(5,'Mac nuevo','Permite mostrar la pantalla','Vuelve al Mac nuevo. macOS puede pedirte estos permisos antes de que termines el enlace. Si ya se ve el escritorio, pasa a la página siguiente.')
 shot('permiso',124,175,347)
-step(1,537,'Permite la grabación de pantalla','Pulsa <b>Abrir Ajustes</b>. En Privacidad y seguridad, busca la opción de grabación de pantalla y activa <b>Revenant</b>. Si macOS lo solicita, cierra la app y ábrela otra vez desde Aplicaciones.',653)
+step(1,537,'Permite la grabación de pantalla','Pulsa <b>Abrir Ajustes</b>. Activa <b>Revenant</b> en Grabación de pantalla. En Catalina, Big Sur y Monterey, busca Seguridad y privacidad → Privacidad. Si macOS lo pide, cierra la app y vuelve a abrirla.',653)
 step(2,660,'Permite el acceso a la red local','Si macOS pregunta si Revenant puede buscar dispositivos en la red local, pulsa <b>Permitir</b>. Haz lo mismo en el iMac si te lo pide.',744)
 para(40,753,514,'<b>Listo</b> cuando veas «Conectado por cable» o «Conectado por Wi-Fi».',14,green)
 end()
-head(6,'Mac nuevo','Elige qué ver en el iMac','Prueba primero «La misma imagen». Si ves lo mismo en ambos Macs, ya funciona. Después puedes usar el iMac para tener más espacio.')
+head(6,'Mac nuevo','Elige qué ver en el iMac','Prueba primero «La misma imagen». En Catalina, Big Sur y Monterey verás botones de texto en vez de los dibujos de las dos pantallas.')
 shot('ajustes',116,178,363)
 step(1,556,'Para tener más espacio','Elige <b>Pantalla extra</b>. Si el iMac está a tu derecha, marca <b>Derecha</b>. Arrastra una ventana por la barra superior hasta cruzar el borde derecho del Mac nuevo. Haz el recorrido inverso para traerla de vuelta.',682)
 step(2,688,'Para oír el sonido en el iMac','Activa <b>Sonido en el otro Mac</b>. Necesitas macOS 14.2 o posterior en el Mac nuevo. Con auriculares o durante una llamada, el sonido se queda en el Mac nuevo.',793)
@@ -149,14 +149,14 @@ arrow(182,238,238);text(262,232,'Teclado del iMac',18,True,green);text(262,258,'
 step(1,316,'En el iMac, pulsa Esc','Está arriba a la izquierda del teclado. El escritorio del iMac vuelve a aparecer y Revenant queda en pausa.',400,green)
 step(2,414,'En el Mac nuevo, pulsa Reanudar','Si has cerrado la ventana, pulsa el icono del monitor en la barra superior y elige <b>Abrir Revenant…</b>. Tras reiniciar, abre primero Revenant Receptor en el iMac y después Revenant en el Mac nuevo.',538)
 step(3,548,'En el Mac nuevo, busca actualizaciones','Pulsa el icono de Revenant en la barra superior y elige <b>Buscar actualizaciones…</b>. También está en <b>Más opciones</b>. Si hay una nueva versión, pulsa <b>Ver descarga en GitHub</b> y descarga el ZIP.',664)
-note(676,'<b>Para actualizar desde 1.0</b>, usa el enlace de la página 2. Cierra ambas apps y sustituye cada una en Aplicaciones. Si instalaste el receptor para la pantalla de inicio de sesión, consulta la instalación avanzada del README antes de cambiarlo.',789)
+note(676,'<b>Para actualizar</b>, usa el ZIP de la página 2. Cierra ambas apps y sustituye cada una en Aplicaciones. Si instalaste el receptor para la pantalla de inicio de sesión, consulta la instalación avanzada del README antes de cambiarlo.',789)
 end()
 
 head(8,'Los dos Macs','Si algo no funciona','Busca lo que ves en pantalla. Mira la columna de la izquierda para saber en qué ordenador hacer el cambio.')
 for y,who,title,body,col in [
     (190,'iMac','No sale la ventana para enlazar','Si ya estaba enlazado, el receptor se queda esperando. Abre Revenant en el Mac nuevo. Si es la primera vez, comprueba que abriste <b>Revenant Receptor</b>.',green),
     (302,'Mac nuevo','Sigue buscando','Enciende el iMac y abre el receptor. Comprueba los dos extremos del cable o usa la misma Wi-Fi. Si aparece <b>Buscar automáticamente</b>, púlsalo.',purple),
-    (415,'iMac','No encuentro Enlazar.revenant','Busca en Descargas o en la memoria USB. Si falta, vuelve al Mac nuevo y abre <b>Más opciones</b>, después <b>Enlazar otro Mac</b>. Repite la página 3.',green),
+    (415,'iMac','No encuentro Enlazar.revenant','Busca en Descargas o en la memoria USB. Si falta, pulsa <b>Enlazar otro Mac</b> en el Mac nuevo. Si no ves el botón, abre <b>Más opciones</b>. Repite la página 3.',green),
     (528,'Mac nuevo','Solo veo el fondo de escritorio','Has ampliado el escritorio. Arrastra una ventana hacia el iMac o pulsa <b>La misma imagen</b>. Si no aparece nada, comprueba los permisos de la página 5.',purple),
     (642,'Mac nuevo','La letra es demasiado pequeña','Abre <b>Más opciones</b>. En <b>Tamaño del texto</b> elige <b>Grande</b> o <b>Muy grande</b>. La pantalla puede apagarse unos instantes al cambiar de tamaño.',purple)]:
     text(40,y,who,14,True,col);text(147,y,title,16,True)

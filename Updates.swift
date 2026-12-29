@@ -24,14 +24,22 @@ enum Updates {
         return try components(current).lexicographicallyPrecedes(components(latest)) ? latest : nil
     }
 
-    static func check(current: String) async throws -> String? {
+    // URLSession's async API and the Swift concurrency runtime aren't built into Catalina.
+    static func check(current: String, completion: @escaping (Result<String?, Error>) -> Void) {
         var request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("Revenant", forHTTPHeaderField: "User-Agent")
         let session = URLSession(configuration: .ephemeral)
-        defer { session.finishTasksAndInvalidate() }
-        let (data, response) = try await session.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-        return try available(in: data, current: current)
+        session.dataTask(with: request) { data, response, error in
+            let result = Result<String?, Error> {
+                if let error { throw error }
+                guard (response as? HTTPURLResponse)?.statusCode == 200, let data else {
+                    throw URLError(.badServerResponse)
+                }
+                return try available(in: data, current: current)
+            }
+            DispatchQueue.main.async { completion(result) }
+        }.resume()
+        session.finishTasksAndInvalidate()
     }
 }

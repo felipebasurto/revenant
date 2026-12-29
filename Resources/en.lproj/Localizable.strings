@@ -31,6 +31,7 @@
 "status.ethernet" = "Connected via Ethernet";
 "status.wifi" = "Connected via Wi-Fi";
 "status.permission" = "Allow screen recording";
+"login.classic" = "To open Revenant at login, add it in System Preferences → Users & Groups → Login Items.";
 "login.failed" = "macOS didn’t allow this change. Check System Settings → General → Login Items.";
 "display.mirror" = "Mirror Screen";
 "display.extend" = "Extend Display";

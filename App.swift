@@ -19,11 +19,11 @@ final class Model: NSObject, ObservableObject, NSSharingServiceDelegate {
     func checkUpdates() {
         guard !checking else { return }
         checking = true
-        Task { @MainActor in
+        Updates.check(current: version) { [self] result in
             let alert = NSAlert()
             var offerDownload = true
             do {
-                if let latest = try await Updates.check(current: version) {
+                if let latest = try result.get() {
                     alert.messageText = L("updates.available", latest)
                     alert.informativeText = L("updates.install", version)
                 } else {
@@ -167,7 +167,7 @@ final class Model: NSObject, ObservableObject, NSSharingServiceDelegate {
     @Published var side = Preferences.side { didSet { Preferences.side = side; engine.sideChanged(); changed?() } }
     @Published var host = Preferences.host
     @Published var typingHost = false
-    @Published var atLogin = SMAppService.mainApp.status == .enabled
+    @Published var atLogin = false
     @Published var loginError: String?
 
     override init() {
@@ -213,6 +213,7 @@ final class Model: NSObject, ObservableObject, NSSharingServiceDelegate {
         engine.targetChanged()
     }
 
+    @available(macOS 13, *)
     func setAtLogin(_ on: Bool) {
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
@@ -226,6 +227,7 @@ final class Model: NSObject, ObservableObject, NSSharingServiceDelegate {
 }
 
 /// The two screens show different desktops when extending, the same desktop when mirroring.
+@available(macOS 13, *)
 private struct DisplayChoice: View {
     let mirror: Bool
     @Binding var selection: Bool
@@ -309,6 +311,7 @@ private struct DisplayChoice: View {
     }
 }
 
+@available(macOS 13, *)
 struct SettingsView: View {
     @ObservedObject var model: Model
     @FocusState private var hostFocused: Bool
@@ -530,11 +533,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     private func updateIcon() {
         let connected = model.state == .connected
-        let image = Bundle.main.url(forResource: "menubar", withExtension: "svg").flatMap(NSImage.init(contentsOf:))
-            ?? NSImage(systemSymbolName: "display", accessibilityDescription: "Revenant")
+        var image = Bundle.main.url(forResource: "menubar", withExtension: "svg").flatMap(NSImage.init(contentsOf:))
+        if image == nil, #available(macOS 11, *) {
+            image = NSImage(systemSymbolName: "display", accessibilityDescription: "Revenant")
+        }
         image?.accessibilityDescription = "Revenant"
         image?.isTemplate = true
         statusItem.button?.image = image
+        statusItem.button?.title = image == nil ? "Revenant" : ""
         statusItem.button?.appearsDisabled = !connected
         statusItem.button?.toolTip = model.statusText
     }
@@ -594,7 +600,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     @objc private func showSettings() {
         if window == nil {
-            let created = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model)))
+            let controller: NSViewController
+            if #available(macOS 13, *) {
+                controller = NSHostingController(rootView: SettingsView(model: model))
+            } else {
+                controller = NSHostingController(rootView: ClassicSettings(model: model))
+            }
+            let created = NSWindow(contentViewController: controller)
             created.title = "Revenant"
             created.styleMask = [.titled, .closable]
             created.isReleasedWhenClosed = false
@@ -602,7 +614,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             created.center()
             window = created
         }
-        model.atLogin = SMAppService.mainApp.status == .enabled
+        if #available(macOS 13, *) { model.atLogin = SMAppService.mainApp.status == .enabled }
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }

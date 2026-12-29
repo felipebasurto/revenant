@@ -1,4 +1,4 @@
-// Revenant receiver. Runs on the old Intel Mac (macOS 10.15 or later): decodes the stream and shows it full screen.
+// Revenant receiver. Decodes the stream and shows it full screen on Intel or Apple silicon.
 // Also runs at the login screen. The window only exists on screen while the MacBook is connected,
 // so the login window is never covered otherwise. Esc or Cmd-Q hands the iMac back. SIGUSR1 saves the current frame to /tmp/imac-pantalla.png.
 import AppKit

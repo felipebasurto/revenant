@@ -19,7 +19,9 @@ import Foundation
         }
         print("12 version checks passed")
         if CommandLine.arguments.contains("--live") {
-            let latest = try await Updates.check(current: "0.0")
+            let latest: String? = try await withCheckedThrowingContinuation { continuation in
+                Updates.check(current: "0.0") { continuation.resume(with: $0) }
+            }
             print("GitHub:", latest ?? "none")
         }
     }

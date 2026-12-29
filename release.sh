@@ -23,6 +23,7 @@ sign() { codesign --force --options runtime --timestamp --sign "Developer ID App
 sign "$folder/Revenant.app/Contents/MacOS/imac-pantalla"
 sign --entitlements build/release/sound.plist "$folder/Revenant.app"
 sign "$folder/Revenant Receptor.app"
+./tests/architectures.sh "$folder"
 
 pack() { rm -f "build/release/$name.zip"; ditto -c -k --norsrc --noextattr --noqtn --keepParent "$folder" "build/release/$name.zip"; }
 pack

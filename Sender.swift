@@ -92,7 +92,7 @@ struct LinkStats {
     var sound: Double?
 }
 
-final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
+final class Engine: NSObject {
     var onConnection: ((Bool, String?) -> Void)?
     var onState: ((LinkState) -> Void)?     // called on the main thread
     var onStats: ((LinkStats) -> Void)?     // called on the main thread
@@ -121,7 +121,7 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
     private var retryDelay = 0.1
     private var onlineSince: CFTimeInterval = 0
     private var teardown: DispatchWorkItem?
-    private var stream: SCStream?
+    private var stream: DisplayCapture?
     private var encoder: VTCompressionSession?
     private var size = Preferences.size
 
@@ -178,7 +178,7 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
     private let drawsPointerRemotely = NSCursor.currentSystem != nil
 
     func start() {
-        if !CGPreflightScreenCaptureAccess() {
+        if #available(macOS 11, *), !CGPreflightScreenCaptureAccess() {
             log("asking for screen recording permission")
             CGRequestScreenCaptureAccess()
         }
@@ -218,7 +218,8 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     private func restartSource() {
-        guard source != nil else { return }
+        // After a failed virtual display the user can still explicitly choose mirroring.
+        guard source != nil || connected else { return }
         removeSource()
         queue.asyncAfter(deadline: .now() + 0.7) {
             if self.connected, self.source == nil { self.startSource() }
@@ -627,6 +628,10 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
             source = Source(id: main, virtual: nil,
                             width: Int(shown.width * fit) & ~1, height: Int(shown.height * fit) & ~1)
         } else {
+            let classes = ["CGVirtualDisplay", "CGVirtualDisplayDescriptor", "CGVirtualDisplaySettings", "CGVirtualDisplayMode"]
+            guard classes.allSatisfy({ NSClassFromString($0) != nil }) else {
+                return report(.problem(L("status.virtualFailed")))
+            }
             let descriptor = CGVirtualDisplayDescriptor()
             descriptor.queue = queue
             descriptor.name = "Revenant"
@@ -656,7 +661,7 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     private func removeSource() {
-        stream?.stopCapture { _ in }
+        stream?.endCapture()
         stream = nil
         if let encoder = encoder { VTCompressionSessionInvalidate(encoder) }
         encoder = nil
@@ -685,7 +690,33 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     private func startCapture() {
-        guard let wanted = source else { return }
+        guard let wanted = source, stream == nil else { return }
+        if #available(macOS 12.3, *) {
+            startScreenCaptureKit(wanted)
+        } else {
+            let capture = LegacyCapture()
+            guard capture.start(display: wanted.id, width: wanted.width, height: wanted.height,
+                                cursor: !drawsPointerRemotely, fps: framesPerSecond,
+                                sender: queue, captureQueue: captureQueue, frame: { [weak self] capture, image in
+                self?.receiveFrame(image, from: capture, broad: false)
+            }, stopped: { [weak self] capture in
+                guard let self, self.stream === capture else { return }
+                self.stream = nil
+                self.report(.problem(L("status.captureFailed")))
+            }) else {
+                if #available(macOS 11, *), CGPreflightScreenCaptureAccess() {
+                    return report(.problem(L("status.captureFailed")))
+                }
+                return report(.permission)
+            }
+            stream = capture
+            log("CoreGraphics capture started")
+            if connected { report(.connected) }
+        }
+    }
+
+    @available(macOS 12.3, *)
+    private func startScreenCaptureKit(_ wanted: Source) {
         SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { content, error in
             self.queue.async {
                 guard self.source?.id == wanted.id, self.stream == nil else { return }
@@ -736,20 +767,8 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
-    func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard type == .screen, let image = CMSampleBufferGetImageBuffer(sample) else { return }
+    private func receiveFrame(_ image: CVPixelBuffer, from stream: DisplayCapture, broad: Bool) {
         let arrived = CACurrentMediaTime()
-        // Frames arrive while the GPU is still drawing them, and locking waits for it, about 4 ms. Not on `queue`:
-        // the pointer would wait too.
-        // For a large redraw, let VideoToolbox wait for the GPU directly. Dirty rectangles
-        // are hints, so only take this shortcut after an actual oversized change.
-        let info = cableCapture ? CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
-            as? [[SCStreamFrameInfo: Any]] : nil
-        let rects = info?.first?[.dirtyRects] as? [NSValue]
-        let broad = rects?.contains { value in
-            let rect = value.rectValue
-            return rect.width * rect.height > 2_700_000
-        } ?? false
         if !broad {
             CVPixelBufferLockBaseAddress(image, .readOnly)
             CVPixelBufferUnlockBaseAddress(image, .readOnly)
@@ -771,15 +790,6 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
-    func stream(_ stream: SCStream, didStopWithError error: Error) {
-        log("capture stopped: \(error)")
-        queue.async {
-            guard self.stream === stream else { return }
-            self.stream = nil
-            self.startCapture()
-        }
-    }
-
     // MARK: encoding
 
     private func startEncoder(width: Int, height: Int) {
@@ -790,10 +800,9 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
             encoderSpecification: nil, imageBufferAttributes: nil, compressedDataAllocator: nil,
             outputCallback: nil, refcon: nil, compressionSessionOut: &encoder)
         guard status == noErr, let encoder = encoder else { return log("encoder failed \(status)") }
-        let properties: [CFString: Any] = [
+        var properties: [CFString: Any] = [
             kVTCompressionPropertyKey_RealTime: true,
             kVTCompressionPropertyKey_AllowFrameReordering: false,
-            kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality: true,
             kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_H264_High_AutoLevel,
             // None on a schedule: a whole picture is a burst that delays what follows, and the receiver asks when it needs one.
             kVTCompressionPropertyKey_MaxKeyFrameInterval: Int32.max,
@@ -802,6 +811,9 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
             kVTCompressionPropertyKey_TransferFunction: kCVImageBufferTransferFunction_ITU_R_709_2,
             kVTCompressionPropertyKey_YCbCrMatrix: kCVImageBufferYCbCrMatrix_ITU_R_709_2,
         ]
+        if #available(macOS 11, *) {
+            properties[kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality] = true
+        }
         for (key, value) in properties {
             let result = VTSessionSetProperty(encoder, key: key, value: value as CFTypeRef)
             if result != noErr { log("encoder property \(key) rejected: \(result)") }
@@ -1012,5 +1024,38 @@ final class Engine: NSObject, SCStreamOutput, SCStreamDelegate {
         statBytes = 0
         statDelays.removeAll()
         DispatchQueue.main.async { self.onStats?(stats) }
+    }
+}
+
+@available(macOS 12.3, *)
+extension SCStream: DisplayCapture {
+    func endCapture() { stopCapture { _ in } }
+}
+
+@available(macOS 12.3, *)
+extension Engine: SCStreamOutput, SCStreamDelegate {
+    func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .screen, let image = CMSampleBufferGetImageBuffer(sample) else { return }
+        // Frames arrive while the GPU is still drawing them, and locking waits for it, about 4 ms. Not on `queue`:
+        // the pointer would wait too.
+        // For a large redraw, let VideoToolbox wait for the GPU directly. Dirty rectangles
+        // are hints, so only take this shortcut after an actual oversized change.
+        let info = cableCapture ? CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
+            as? [[SCStreamFrameInfo: Any]] : nil
+        let rects = info?.first?[.dirtyRects] as? [NSValue]
+        let broad = rects?.contains { value in
+            let rect = value.rectValue
+            return rect.width * rect.height > 2_700_000
+        } ?? false
+        receiveFrame(image, from: stream, broad: broad)
+    }
+
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        log("capture stopped: \(error)")
+        queue.async {
+            guard self.stream === stream else { return }
+            self.stream = nil
+            self.startCapture()
+        }
     }
 }

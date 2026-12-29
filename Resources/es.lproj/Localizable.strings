@@ -31,6 +31,7 @@
 "status.ethernet" = "Conectado por cable";
 "status.wifi" = "Conectado por Wi-Fi";
 "status.permission" = "Permite mostrar la pantalla";
+"login.classic" = "Para abrir Revenant al iniciar sesión, añádelo en Preferencias del Sistema → Usuarios y grupos → Ítems de inicio.";
 "login.failed" = "macOS no lo ha permitido. Míralo en Ajustes del Sistema → General → Ítems de inicio.";
 "display.mirror" = "La misma imagen";
 "display.extend" = "Pantalla extra";

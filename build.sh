@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds Revenant (MacBook) and its receiver (old Intel Mac) into build/.
+# Builds universal versions of Revenant and Revenant Receptor into build/.
 set -euo pipefail
 cd "${0:a:h}"
 
@@ -36,8 +36,8 @@ bundle() {  # name, bundle id, executable, extra plist keys
 <key>CFBundleExecutable</key><string>$3</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
-<key>CFBundleShortVersionString</key><string>1.2</string>
-<key>CFBundleVersion</key><string>5</string>
+<key>CFBundleShortVersionString</key><string>1.3</string>
+<key>CFBundleVersion</key><string>7</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>NSHighResolutionCapable</key><true/>
 $4
@@ -45,33 +45,43 @@ $4
 EOF
 }
 
-# The receiver is built for the old Macs only: x86_64, Catalina 10.15 or later.
+# Mojave 10.14.4 ships the Swift runtime. Apple silicon starts at Big Sur.
 receiver="build/Revenant Receptor.app"
-bundle "Revenant Receptor" local.imacpantalla.receiver pantalla "<key>LSMinimumSystemVersion</key><string>10.15</string>
+bundle "Revenant Receptor" local.imacpantalla.receiver pantalla "<key>LSMinimumSystemVersion</key><string>10.14.4</string>
 <key>NSBonjourServices</key><array><string>_revenant._tcp</string></array>
 <key>NSLocalNetworkUsageDescription</key><string>Revenant Receptor uses the local network to receive the screen and sound from your other Mac.</string>"
 cp Receiver.swift build/main.swift   # top-level code must live in main.swift
-for part in blocks sound; do xcrun clang -O3 -c -target x86_64-apple-macos10.15 $part.c -o build/$part.o; done
-xcrun swiftc -O -swift-version 5 -target x86_64-apple-macos10.15 -import-objc-header Receiver.h \
-  Localization.swift Link.swift Patch.swift SoundDevice.swift SoundPlayer.swift build/main.swift build/blocks.o build/sound.o -o "$receiver/Contents/MacOS/pantalla"
+for target in x86_64-apple-macos10.14.4 arm64-apple-macos11.0; do
+  for part in blocks sound; do
+    xcrun clang -O3 -c -target "$target" "$part.c" -o "build/$part.o"
+  done
+  xcrun swiftc -O -swift-version 5 -module-name pantalla -target "$target" -import-objc-header Receiver.h \
+    Localization.swift Link.swift Patch.swift SoundDevice.swift SoundPlayer.swift build/main.swift \
+    build/blocks.o build/sound.o -o "build/receiver-${target%%-*}"
+done
+lipo -create build/receiver-arm64 build/receiver-x86_64 -output "$receiver/Contents/MacOS/pantalla"
+rm build/receiver-arm64 build/receiver-x86_64
 
 # The sender runs on Apple silicon and Intel alike.
 bundle "Revenant" local.imacpantalla.sender Revenant "<key>LSUIElement</key><true/>
-<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>LSMinimumSystemVersion</key><string>10.15</string>
 <key>NSBonjourServices</key><array><string>_revenant._tcp</string></array>
 <key>NSLocalNetworkUsageDescription</key><string>Revenant uses the local network to find your other Mac and send it your screen.</string>
 <key>NSAudioCaptureUsageDescription</key><string>Revenant captures audio so you can play it through the speakers on your other Mac.</string>"
 cp brand/menubar.svg "build/Revenant.app/Contents/Resources/"
 cp App.swift build/main.swift
-for arch in arm64 x86_64; do
-  xcrun clang -O3 -c -target $arch-apple-macos14.0 blocks.c -o build/blocks.o
-  xcrun swiftc -O -swift-version 5 -target $arch-apple-macos14.0 -import-objc-header VirtualDisplay.h \
-    Localization.swift Link.swift Patch.swift SoundDevice.swift SoundCapture.swift Sender.swift Updates.swift build/main.swift build/blocks.o -o build/sender-$arch
+for target in x86_64-apple-macos10.15 arm64-apple-macos11.0; do
+  arch=${target%%-*}
+  xcrun clang -O3 -c -target "$target" blocks.c -o build/blocks.o
+  xcrun clang -O2 -target "$target" held.c -o "build/helper-$arch"
+  xcrun swiftc -O -swift-version 5 -target "$target" -import-objc-header VirtualDisplay.h \
+    Localization.swift Link.swift Patch.swift SoundDevice.swift SoundCapture.swift LegacyCapture.swift Sender.swift \
+    Updates.swift ClassicSettings.swift build/main.swift build/blocks.o -o "build/sender-$arch"
 done
 lipo -create build/sender-arm64 build/sender-x86_64 -output "build/Revenant.app/Contents/MacOS/Revenant"
 # Kept under this name: the MacBook's AirDrop service looks for it.
-xcrun clang -O2 -arch arm64 -arch x86_64 held.c -o "build/Revenant.app/Contents/MacOS/imac-pantalla"
-rm build/main.swift build/blocks.o build/sound.o build/sender-arm64 build/sender-x86_64
+lipo -create build/helper-arm64 build/helper-x86_64 -output "build/Revenant.app/Contents/MacOS/imac-pantalla"
+rm build/main.swift build/blocks.o build/sound.o build/sender-{arm64,x86_64} build/helper-{arm64,x86_64}
 
 # A stable signature keeps the permissions granted to each app across rebuilds.
 sign() {

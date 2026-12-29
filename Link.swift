@@ -95,8 +95,13 @@ func linkParameters(_ service: NWParameters.ServiceClass = .interactiveVideo) ->
     let identity = Data("imac-pantalla".utf8).withUnsafeBytes { DispatchData(bytes: $0) }
     sec_protocol_options_add_pre_shared_key(tls.securityProtocolOptions,
                                             secret as __DispatchData, identity as __DispatchData)
-    sec_protocol_options_append_tls_ciphersuite(
-        tls.securityProtocolOptions, tls_ciphersuite_t(rawValue: UInt16(TLS_PSK_WITH_AES_128_GCM_SHA256))!)
+    let suite = UInt16(TLS_PSK_WITH_AES_128_GCM_SHA256)
+    if #available(macOS 10.15, *) {
+        sec_protocol_options_append_tls_ciphersuite(tls.securityProtocolOptions, tls_ciphersuite_t(rawValue: suite)!)
+    } else {
+        // Mojave exposes the same PSK suite through the original Security API.
+        sec_protocol_options_add_tls_ciphersuite(tls.securityProtocolOptions, SSLCipherSuite(suite))
+    }
 
     let tcp = NWProtocolTCP.Options()
     tcp.noDelay = true

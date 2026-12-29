@@ -15,12 +15,12 @@ The [normal Finder setup](../README.md#set-up-with-finder) runs after you sign i
 
 ## Set up at the login screen for the first time
 
-First complete the Finder setup, test the connection and pause it. On the iMac, quit the receiver from its menu and remove it from Login Items if present. Make sure the receiver is in /Applications and the extracted Revenant-1.2 folder is in Downloads. Run the following on the iMac as an administrator. It stops if a system key or agent is already present.
+First complete the Finder setup, test the connection and pause it. On the iMac, quit the receiver from its menu and remove it from Login Items if present. Make sure the receiver is in /Applications and the extracted Revenant-1.3 folder is in Downloads. Run the following on the iMac as an administrator. It stops if a system key or agent is already present.
 
 ```sh
 (
   set -e
-  cd "$HOME/Downloads/Revenant-1.2/Avanzado"
+  cd "$HOME/Downloads/Revenant-1.3/Avanzado"
   test -x "/Applications/Revenant Receptor.app/Contents/MacOS/pantalla"
   test -s "$HOME/.imac-pantalla-key"
   target="/Library/Application Support/imac-pantalla"
@@ -40,7 +40,7 @@ Save your work and restart the iMac. The login-screen receiver cannot start befo
 The included `local.imacpantalla.awdl.plist` is an optional system service for the new Mac. It suppresses AirDrop during Wi-Fi display sessions to reduce radio interruptions. It is unnecessary for Ethernet. Review the plist before installing it.
 
 ```sh
-cd "$HOME/Downloads/Revenant-1.2/Avanzado" &&
+cd "$HOME/Downloads/Revenant-1.3/Avanzado" &&
 sudo install -o root -g wheel -m 644 local.imacpantalla.awdl.plist /Library/LaunchDaemons/ &&
 sudo launchctl bootstrap system /Library/LaunchDaemons/local.imacpantalla.awdl.plist
 ```
